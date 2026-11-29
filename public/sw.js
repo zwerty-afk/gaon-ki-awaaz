@@ -1,4 +1,4 @@
-const cacheName = 'gaon-notebook-v7';
+const cacheName = 'gaon-notebook-v8';
 const runtimeCache = 'gaon-public-runtime-v1';
 const files = ['/', '/app.js', '/field.css', '/interview.js', '/voice.js', '/models.js', '/narration.js', '/storage.js', '/audio-worklet.js', '/practice.m4a'];
 const libraryPaths = [

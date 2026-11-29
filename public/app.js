@@ -31,7 +31,7 @@ let voicePaused = false;
 let micRequest = 0;
 let desk = {email: false, extraction: false};
 let prefs = {
-  language: readPref('field-language', 'hi'),
+  language: readPref('field-language', 'hi'), quality: readPref('field-quality', 'compact'),
   publication: readPref('field-publication', 'auto'), whatsapp: readPref('field-whatsapp'), email: readPref('field-email')
 };
 
@@ -293,13 +293,14 @@ function cancelSpeech() {
 }
 
 function speakHere(words, language) {
-  return speak(words, locales[language], recorder.context, source => {
+  return speak(words, locales[language], recorder.context, prefs.quality, source => {
     $('state').textContent = source === 'neural' ? 'Speaking · on-device voice' : 'Speaking · quick local voice';
   });
 }
 
 async function say(words, next = 'clarifying', listen = handsFree) {
   const token = ++speechToken;
+  processed = false;
   state('speaking', words);
   const played = await speakHere(words, draft.language);
   if (token !== speechToken) return;
@@ -472,6 +473,7 @@ async function chooseAnswer(intent) {
       !answerChoices(draft, question || nextQuestion(draft)).includes(intent)) return;
   processed = true;
   const activeTurn = turnId;
+  state('thinking', 'Saving your answer.');
   try {
     recorder.stop();
     cancelSpeech();
@@ -481,7 +483,7 @@ async function chooseAnswer(intent) {
       draft.pending = null;
       await removeAudio(activeTurn).catch(() => {});
     }
-    await interpret(intent);
+    await interpret(quickLabels[draft.language]?.[intent] || intent);
   } finally {
     processed = false;
   }
@@ -517,6 +519,7 @@ function listenNow() {
   preview = null;
   turnId = crypto.randomUUID();
   turnStart = Date.now();
+  $('record-time').value = '00:00';
   state(voicePaused ? 'paused' : 'listening');
   recorder.start(draft.phase === 'account');
 }
@@ -939,6 +942,7 @@ async function startOver() {
 }
 
 function settings() {
+  $('voice-quality').value = prefs.quality;
   $('publication').value = prefs.publication;
   $('whatsapp-number').value = prefs.whatsapp;
   $('editor-email').value = prefs.email;
@@ -949,11 +953,12 @@ function settings() {
 $('settings-dialog').addEventListener('close', () => {
   if ($('settings-dialog').returnValue !== 'save') return;
   const previousPublication = prefs.publication;
+  prefs.quality = $('voice-quality').value;
   prefs.publication = $('publication').value;
   prefs.whatsapp = $('whatsapp-number').value.trim();
   prefs.email = $('editor-email').value.trim();
   deskCode = $('desk-code').value;
-  for (const key of ['publication', 'whatsapp', 'email']) savePref('field-' + key, prefs[key]);
+  for (const key of ['quality', 'publication', 'whatsapp', 'email']) savePref('field-' + key, prefs[key]);
   if (draft.report && previousPublication !== prefs.publication) {
     draft.report = buildReport(draft, publication());
     draft.approved = false;

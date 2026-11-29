@@ -109,7 +109,8 @@
   <dialog id="settings-dialog">
     <form method="dialog" id="settings-form">
       <header><h2>Field settings</h2><button aria-label="Close settings" value="cancel">×</button></header>
-      <p class="hint">Speech recognition and read-back run on this device. Start online the first time to download the language models.</p>
+      <p class="hint">The first speech pack is about 30 MB. Recording and playback run on this device.</p>
+      <label>Read-back voice<select id="voice-quality"><option value="compact">Data-saving voice</option><option value="studio">Natural voice</option></select><small>The natural voice downloads a separate pack for the selected language.</small></label>
       <label>Report labels<select id="publication"><option value="auto">Same as spoken language</option><option value="hi">Hindi</option><option value="mr">Marathi</option><option value="or">Odia</option><option value="en">English</option></select></label>
       <p class="hint">Spoken facts and exact quotations retain their original wording.</p>
       <label>Editor's WhatsApp number<input id="whatsapp-number" type="tel" placeholder="+91 …" autocomplete="off"><small>Optional, use the country code.</small></label>

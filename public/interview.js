@@ -214,7 +214,7 @@ const firstMatch = (value, patterns) => patterns.map(pattern => value.match(patt
 
 export function extract(account) {
   const clean = account.replace(/^(?:(?:um+|uh+|erm|well|मतलब|अं|umm|म्हणजे)\s*[,।]?\s+)+/iu, '').replace(/\b(\w+)(?:\s+\1\b)+/giu, '$1');
-  const separated = clean.replace(/\s+(?:मैंने (?:खुद )?देखा कि|i saw that|mainn?e (?:khud )?dekha ki)\s+/giu, ', ').replace(/\s+(?=(?:sarpan(?:ch|th)\s+ne\b|सरपंच\s+ने|police\s+(?:said|told)\b))/giu, ', ');
+  const separated = clean.replace(/\s+(?:मैंने (?:खुद )?देखा कि|(?:हादसे|घटना|दुर्घटना) में(?=\s+.{0,46}(?:घायल|जख्मी|मृत))|i saw that|mainn?e (?:khud )?dekha ki)\s+/giu, ', ').replace(/\s+(?=(?:sarpan(?:ch|th)\s+ne\b|सरपंच\s+ने|police\s+(?:said|told)\b))/giu, ', ');
   const clauses = split(separated).flatMap(part => part.split(/\s+(?:and|और|आणि|ଏବଂ)\s+(?=.{0,55}(?:injur|hurt|घायल|जखमी|ଆହତ))/iu));
   const event = clauses.find(part => events.test(part) && !(sources.test(part) && sourceSpeech.test(part)));
   const impact = clauses.find(part => impacts.test(part) && part !== event);

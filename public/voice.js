@@ -213,9 +213,9 @@ export function stopSpeaking() {
   finishSpeech?.();
 }
 
-async function narrative(words, language) {
+async function narrative(words, language, quality) {
   const fast = readyVoices.has(language);
-  if (!narrationBusy) {
+  if (quality === 'studio' && !narrationBusy) {
     narrationBusy = true;
     const work = model('voice', {words, language}).then(result => {
       readyVoices.add(language);
@@ -266,12 +266,12 @@ function playNeural({audio, rate}, context) {
   });
 }
 
-export async function speak(words, locale, recorderContext, onPlayback = () => {}) {
+export async function speak(words, locale, recorderContext, quality, onPlayback = () => {}) {
   const token = ++playbackToken;
   const language = locale.split('-')[0];
   const context = recorderContext?.state === 'running' ? recorderContext : playbackContext;
   if (context?.state !== 'running') return false;
-  const spoken = await narrative(words, language);
+  const spoken = await narrative(words, language, quality);
   if (token !== playbackToken || !spoken) return false;
   try {
     onPlayback(spoken.compact ? 'compact' : 'neural');
