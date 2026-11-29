@@ -185,7 +185,7 @@ export function answerIntent(value) {
   if (/^(?:(?:mujhe |mereko |humko )?(?:nahi?n?|nahin) (?:maloom|maalum|pata)|(?:mujhe |mereko )?(?:pata|maloom|maalum) nah[iy]n?|(?:मुझे |हमको )?(?:नहीं पता|पता नहीं|मालूम नहीं|नहीं मालूम)|(?:pata nahi|next question|agla (?:sawaal|sawal)) (?:ji|sir|please|kar do)|agla (?:sawaal|sawal)(?: poochho| puchho)?|अगला सवाल (?:पूछो|पूछिए))$/iu.test(words)) return 'skip';
   const positive = /^(?:yes(?: i did| i saw it| i saw it myself| they did| that.s right)?|yeah i did|(?:haan?|han|ha)(?:ji| ji)?(?: (?:bilkul|sahi hai|mainn?e (?:khud )?(?:dekha|dekha tha|suna)(?: hai)?|mainn?e dekha tha|unhone (?:mujhse )?baat ki))?|(?:हाँ|हां|हा)(?:जी| जी)?(?: (?:बिल्कुल|सही है|मैंने (?:खुद |स्वयं )?(?:देखा|देखा था|सुना)(?: है)?|उन्होंने (?:मुझसे )?बात की))?|(?:जी )?(?:बिल्कुल|सही है|हाँ)|जी हां|बिलकुल सही|हो मी पाहिलं|होय मी पाहिलं|ହଁ ମୁଁ ଦେଖିଲି)$/iu;
   const negative = /^(?:no(?: i (?:did not|didn.t)(?: see (?:it|that))?| they (?:did not|didn.t))?|(?:nahi?n?|nahin)(?:ji| ji)?(?: (?:mainn?e )?(?:khud )?(?:nahi[n]? )?(?:dekha|suna)(?: tha)?)?|mainn?e (?:khud )?(?:nahi[n]? dekha|dekha nahi[n]?)|(?:नहीं|नही)(?:जी| जी)?(?: मैंने (?:खुद )?(?:नहीं )?(?:देखा|सुना)(?: था)?)?|मैंने (?:खुद )?(?:नहीं देखा|देखा नहीं)|नाही मी पाहिलं नाही|ନା ମୁଁ ଦେଖିନି)$/iu;
-  if (positive.test(words)) return 'yes';
+  if (positive.test(words) || /^(?:mainn?e (?:(?:khud|apni aankhon se) )?(?:dekha|suna)(?: tha| hai)?|मैंने (?:खुद |अपनी आँखों से )?(?:देखा|सुना)(?: था| है)?|i (?:saw|heard) (?:it|that)(?: myself)?)$/iu.test(words)) return 'yes';
   if (negative.test(words)) return 'no';
   return '';
 }
@@ -257,7 +257,14 @@ export function recordAnswer(draft, question, value) {
   const check = key.startsWith('check');
   if (binary && !['yes', 'no', 'skip'].includes(intent)) return false;
   if (check) {
-    if (!['yes', 'no', 'skip'].includes(intent)) draft.facts[field] = trim(value);
+    if (!['yes', 'no', 'skip'].includes(intent)) {
+      const detail = trim(value.replace(/^(?:no|nah[iy]n?|नहीं|नही|नाही)\s*[,،:–-]\s*/iu, ''));
+      const evidence = extract(detail);
+      if (field === 'place' && !evidence.place && (evidence.time || evidence.impact || evidence.event || detail.split(/\s+/u).length > 7)) return false;
+      if (field === 'impact' && !impacts.test(detail)) return false;
+      if (!detail) return false;
+      draft.facts[field] = evidence[field] || detail;
+    }
     if (['no', 'skip'].includes(intent)) delete draft.facts[field];
     if (draft.facts[field]) draft.verified[field] = true;
     if (intent === 'skip' && !draft.asked.includes(field)) draft.asked.push(field);

@@ -914,6 +914,7 @@ $('nav-report').addEventListener('click', () => view(false));
 $('nav-drafts').addEventListener('click', () => view(true));
 $('tab-transcript').addEventListener('click', () => selectedTab('transcript'));
 $('tab-report').addEventListener('click', () => selectedTab('report'));
+$('audio-file').addEventListener('click', unlockSpeech);
 $('audio-file').addEventListener('change', importAudio);
 $('language').value = prefs.language;
 $('language').addEventListener('change', event => {

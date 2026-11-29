@@ -1,4 +1,4 @@
-const cacheName = 'gaon-notebook-v3';
+const cacheName = 'gaon-notebook-v4';
 const files = ['/', '/app.js', '/field.css', '/interview.js', '/voice.js', '/models.js', '/narration.js', '/storage.js', '/audio-worklet.js'];
 
 self.addEventListener('install', event => {
