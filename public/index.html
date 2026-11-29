@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#142f26">
+  <meta name="description" content="A voice-first field notebook for local reporting.">
+  <title>Gaon ki Awaaz · Field Desk</title>
+  <link rel="stylesheet" href="/field.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="Gaon ki Awaaz home">
+        <span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <span><strong>Gaon ki Awaaz</strong><small>गाँव की आवाज़</small></span>
+      </a>
+      <div class="nav-group">
+        <span class="nav-label">FIELD DESK</span>
+        <button id="nav-report" class="nav-item current"><span aria-hidden="true">◉</span> Voice reporter</button>
+        <button id="nav-drafts" class="nav-item"><span aria-hidden="true">▤</span> My drafts <small id="draft-count">0</small></button>
+      </div>
+      <div class="sidebar-bottom">
+        <button id="settings" class="nav-item"><span aria-hidden="true">⚙</span> Settings</button>
+        <div class="privacy"><span></span> Private field notebook</div>
+      </div>
+    </aside>
+    <main>
+      <header class="topbar">
+        <span class="breadcrumb">Field desk <span aria-hidden="true">/</span> <strong id="view-name">Voice reporter</strong></span>
+        <span class="local-marker"><span></span><span id="network">On-device workspace</span></span>
+      </header>
+      <section id="workspace" class="content">
+        <div class="intro">
+          <div>
+            <div class="eyebrow"><span></span> FIELD REPORTER</div>
+            <h1>Every village<br class="mobile-break"> has a voice.</h1>
+            <p>Record what you saw, answer a few questions, and hear your story back before it leaves your hands.</p>
+          </div>
+          <label class="language">Spoken language
+            <select id="language" aria-label="Spoken language">
+              <option value="auto">Auto-detect</option>
+              <option value="hi">हिन्दी · Hindi</option>
+              <option value="mr">मराठी · Marathi</option>
+              <option value="or">ଓଡ଼ିଆ · Odia</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+        </div>
+        <div class="desk-grid">
+          <section class="panel voice-panel" aria-labelledby="voice-title">
+            <header class="panel-header">
+              <div class="panel-heading"><span class="square-icon" aria-hidden="true">◉</span><h2 id="voice-title">Voice recorder</h2></div>
+              <span class="state" id="state">Ready</span>
+            </header>
+            <div class="record-area">
+              <div id="wave" class="wave" aria-hidden="true"></div>
+              <button id="mic" class="mic" aria-label="Start a report"><span class="mic-shape" aria-hidden="true"></span></button>
+              <h3 id="prompt-title">Tap to start reporting</h3>
+              <p id="prompt" role="status" aria-live="polite">Tell us what happened in your own words.</p>
+              <div class="record-actions">
+                <button id="stop" class="text-button" hidden>Finish answer</button>
+                <button id="pause" class="text-button" hidden>Pause mic</button>
+                <button id="retry" class="text-button" hidden>Retry saved audio</button>
+                <label class="import-button"><input type="file" id="audio-file" accept="audio/*"><span>Use an audio recording</span></label>
+              </div>
+              <p id="warning" class="warning" role="status" hidden></p>
+            </div>
+            <div class="command-strip">
+              <span>VOICE SHORTCUTS</span>
+              <span class="chip">“Pause”</span><span class="chip">“Read again”</span><span class="chip">“Save”</span>
+            </div>
+          </section>
+          <section class="panel journal" aria-labelledby="journal-title">
+            <header class="panel-header">
+              <div class="panel-heading"><span class="square-icon gold" aria-hidden="true">▤</span><h2 id="journal-title">Report notebook</h2></div>
+              <button id="new-report" class="text-button" hidden>New report</button>
+            </header>
+            <div class="tabs" aria-label="Notebook views">
+              <button id="tab-transcript" aria-pressed="true">Transcript</button>
+              <button id="tab-report" aria-pressed="false">News brief</button>
+            </div>
+            <div id="transcript" class="journal-body" aria-live="polite"></div>
+            <div id="report" class="journal-body" hidden></div>
+            <div class="local-footer"><span aria-hidden="true">◇</span> Drafts are saved in this browser</div>
+          </section>
+        </div>
+        <footer class="page-footer"><span>GAON KI AWAAZ</span><span>Built for local reporting</span></footer>
+      </section>
+      <section id="drafts-view" class="content" hidden>
+        <div class="intro"><div><div class="eyebrow"><span></span> FIELD NOTEBOOK</div><h1>My drafts</h1><p>Pick up a report where you left off.</p></div></div>
+        <div id="draft-list" class="draft-list"></div>
+      </section>
+    </main>
+  </div>
+  <dialog id="settings-dialog">
+    <form method="dialog" id="settings-form">
+      <header><h2>Field settings</h2><button aria-label="Close settings" value="cancel">×</button></header>
+      <label>Speech recognition<select id="engine"><option value="local">On-device transcription</option><option value="device">Browser speech service</option></select></label>
+      <p class="hint">On-device transcription needs an initial model download. Browser speech may send audio to your browser vendor and is needed for live Odia transcription.</p>
+      <label>Report labels<select id="publication"><option value="auto">Same as spoken language</option><option value="hi">Hindi</option><option value="mr">Marathi</option><option value="or">Odia</option><option value="en">English</option></select></label>
+      <p class="hint">Spoken facts and exact quotations retain their original wording.</p>
+      <label>Editor's WhatsApp number<input id="whatsapp-number" type="tel" placeholder="+91 …" autocomplete="off"><small>Optional, use the country code.</small></label>
+      <label>Editor's email<input id="editor-email" type="email" placeholder="editor@example.com" autocomplete="off"></label>
+      <label>Desk code<input id="desk-code" type="password" autocomplete="off"><small>Only for a configured newsroom email or extraction service. Kept for this session.</small></label>
+      <button id="save-settings" value="save" class="button" type="submit">Save settings</button>
+    </form>
+  </dialog>
+</body>
+</html>
