@@ -1,89 +1,123 @@
-const modelLoaders = new Map();
-const profiles = {
-  field: {name: 'Hirecentive-D3l/Whisper-Hindi2Hinglish-Swift-ONNX', revision: '24211661105a7bb9e96a170fb92db173667e31fd'},
-  multilingual: {name: 'Xenova/whisper-base', revision: '64da57285918e20ea79ea5c88eed7197933abaa8'}
+const needle = 'https://cdn.jsdelivr.net/gh/udgamlabs/shruti@68a8d77e88e58ed1201cc20a9c4adc5d9750723f/examples/browser/needle/';
+const weights = {
+  hi: ['Shruti/resolve/11f26f7ccdc0324d623937601fe497efceca6e6e/shruti.cact', 29546527, 'b189e954aaed4a9fd41acbad3ac05e486381e96325b22a4c695b9ea5153d7065'],
+  mr: ['shruti-marathi/resolve/f81f681d63140df46b26560cadedf4ac1405889c/shruti-marathi.cact', 29659445, 'f51a92944cc25515e703518cfef5ec9c52bf0db4cf91741530ebdded1df5bb05'],
+  or: ['shruti-odia/resolve/757a74f028378a9845f21277b76a33d058a722e1/shruti-odia.cact', 29742249, 'e2818089abbd521b2224c01eec0d40e926673427d1abb0f78c27ebcfef71541d']
 };
-const languageTokens = [[50259, 'en'], [50276, 'hi'], [50320, 'mr']];
-let runtime;
+const encoder = new TextEncoder();
+let engine;
+let loaded;
+let runtimeBytes;
+let queue = Promise.resolve();
 
-function profile(language) {
-  return ['en', 'mr'].includes(language) ? 'multilingual' : 'field';
-}
-
-async function recognizer(key, id) {
-  if (!modelLoaders.has(key)) {
-    const {name, revision} = profiles[key];
-    const promise = (async () => {
-      runtime ??= import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2/dist/transformers.min.js').catch(error => {
-        runtime = undefined;
-        throw error;
-      });
-      const {pipeline, env} = await runtime;
-      env.allowLocalModels = false;
-      env.useBrowserCache = true;
-      env.backends.onnx.wasm.numThreads = 1;
-      const progress = new Map();
-      return pipeline('automatic-speech-recognition', name, {
-        revision, dtype: 'q8', device: 'wasm',
-        progress_callback: item => {
-          if (!item.file?.includes('.onnx')) return;
-          if (item.status === 'done') progress.set(item.file, 100);
-          else if (item.status === 'progress' && Number.isFinite(item.progress)) progress.set(item.file, item.progress);
-          const percent = Math.floor([...progress.values()].reduce((sum, value) => sum + value, 0) / 2);
-          self.postMessage({id, status: 'download', percent: Math.min(99, percent)});
-        }
-      });
-    })().catch(error => {
-      modelLoaders.delete(key);
-      throw error;
-    });
-    modelLoaders.set(key, promise);
+async function cachedFetch(url, size, digest, progress) {
+  const cache = await caches.open('gaon-speech-packs-v1').catch(() => null);
+  const saved = await cache?.match(url).catch(() => null);
+  if (saved) {
+    const data = await saved.arrayBuffer();
+    if (!size || data.byteLength === size) return data;
+    await cache.delete(url).catch(() => {});
   }
-  return modelLoaders.get(key);
-}
-
-async function spokenLanguage(pipe, audio) {
-  const {LogitsProcessorList} = await runtime;
-  const processors = new LogitsProcessorList();
-  processors.push((_, logits) => {
-    const scores = languageTokens.map(([id]) => logits.data[id]);
-    logits.data.fill(-Infinity);
-    for (const [position, [id]] of languageTokens.entries()) logits.data[id] = scores[position];
-    return logits;
-  });
-  const {input_features} = await pipe.processor(audio.subarray(0, 16000 * 12));
-  const token = await pipe.model.generate({
-    inputs: input_features, decoder_input_ids: [50258], max_new_tokens: 1, logits_processor: processors
-  });
-  const value = Number(token.tolist()[0].at(-1));
-  return languageTokens.find(([id]) => id === value)?.[1] || 'hi';
-}
-
-async function transcribe({id, audio, language}) {
-  let key = profile(language);
-  let pipe = await recognizer(key, id);
-  const detected = language || await spokenLanguage(pipe, audio).catch(() => 'hi');
-  if (detected === 'mr' && key === 'field') {
-    key = 'multilingual';
-    pipe = await recognizer(key, id);
-  }
-  const result = await pipe(audio, {
-    task: 'transcribe', language: key === 'field' ? 'hi' : detected,
-    chunk_length_s: 24, stride_length_s: 3, condition_on_prev_tokens: false
-  });
-  return {words: result.text.trim(), language: detected};
-}
-
-self.onmessage = async ({data}) => {
-  const {id, action, language} = data;
-  try {
-    if (action === 'warm') {
-      await recognizer(profile(language), id);
-      self.postMessage({id, result: true});
-      return;
+  const response = await fetch(url, {credentials: 'omit', signal: AbortSignal.timeout(120000)});
+  if (!response.ok) throw new Error('Speech pack download failed (' + response.status + ')');
+  let data;
+  if (size && response.body) {
+    const stream = response.body.getReader();
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (;;) {
+      const {done, value} = await stream.read();
+      if (done) break;
+      bytes.set(value, offset);
+      offset += value.length;
+      progress(Math.min(99, Math.floor(offset * 100 / size)));
     }
-    self.postMessage({id, result: await transcribe(data)});
-  } catch (error) {
-    self.postMessage({id, error: error.message || 'Speech model unavailable'});
+    if (offset !== size) throw new Error('Speech pack download was incomplete');
+    data = bytes.buffer;
+  } else {
+    data = await response.arrayBuffer();
   }
+  if (digest) {
+    const hashed = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+    const actual = Array.from(hashed, byte => byte.toString(16).padStart(2, '0')).join('');
+    if (actual !== digest) throw new Error('Speech pack verification failed');
+  }
+  await cache?.put(url, new Response(data)).catch(() => {});
+  return data;
+}
+
+function copyBytes(current, bytes) {
+  const ptr = current._malloc(Math.max(4, bytes.length));
+  if (!ptr) throw new Error('The device ran out of memory');
+  current.HEAPU8.set(bytes, ptr);
+  return ptr;
+}
+
+async function boot(language, id) {
+  const key = ['mr', 'or'].includes(language) ? language : 'hi';
+  if (engine && loaded === key) return engine;
+  if (typeof createNeedle !== 'function') importScripts(needle + 'needle.js');
+  const [path, size, digest] = weights[key];
+  runtimeBytes ??= cachedFetch(needle + 'needle.wasm').catch(error => {
+    runtimeBytes = undefined;
+    throw error;
+  });
+  const [wasm, weightsFile] = await Promise.all([
+    runtimeBytes,
+    cachedFetch('https://huggingface.co/udgamlabs/' + path, size, digest, percent => self.postMessage({id, status: 'download', percent}))
+  ]);
+  engine = undefined;
+  loaded = undefined;
+  const current = await createNeedle({wasmBinary: wasm, print: () => {}, printErr: () => {}});
+  const ptr = copyBytes(current, new Uint8Array(weightsFile));
+  try {
+    if (current._needle_load(ptr, BigInt(weightsFile.byteLength)) < 0 || !(current._needle_models() & 2)) {
+      throw new Error('The device could not open the speech pack');
+    }
+    engine = current;
+    loaded = key;
+    return current;
+  } finally {
+    current._free(ptr);
+  }
+}
+
+function decode(current, audio, language, keywords) {
+  const owned = [];
+  const alloc = bytes => {
+    const ptr = copyBytes(current, bytes);
+    owned.push(ptr);
+    return ptr;
+  };
+  try {
+    const pcm = alloc(new Uint8Array(audio.buffer, audio.byteOffset, audio.byteLength));
+    const lang = language ? alloc(encoder.encode(language + '\0')) : 0;
+    const hints = (keywords || []).filter(value => typeof value === 'string').slice(0, 6)
+      .map(value => value.replace(/[\u0000\r\n]/gu, ' ').slice(0, 64)).join('\n');
+    const hintsPtr = hints ? alloc(encoder.encode(hints + '\0')) : 0;
+    const capacity = Math.max(65536, Math.ceil(audio.length / 16000) * 4096);
+    const output = current._malloc(capacity);
+    if (!output) throw new Error('The device ran out of memory');
+    owned.push(output);
+    const written = current._needle_transcribe(pcm, audio.length, lang, hintsPtr, 0, output, capacity);
+    if (written < 0) throw new Error('Speech recognition could not finish this recording');
+    const result = JSON.parse(current.UTF8ToString(output));
+    return {words: (result.text || '').trim(), language: result.language || language || 'hi'};
+  } finally {
+    for (const ptr of owned) current._free(ptr);
+  }
+}
+
+self.onmessage = ({data}) => {
+  queue = queue.then(async () => {
+    const {id, action, audio, language, keywords} = data;
+    try {
+      const current = await boot(language, id);
+      const forced = ['en', 'mr', 'or'].includes(language) ? language : '';
+      const result = action === 'warm' ? true : decode(current, audio, forced, keywords);
+      self.postMessage({id, result});
+    } catch (error) {
+      self.postMessage({id, error: error.message || 'Speech pack unavailable'});
+    }
+  });
 };

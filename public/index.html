@@ -16,30 +16,30 @@
         <span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
         <span><strong>Gaon ki Awaaz</strong><small>गाँव की आवाज़</small></span>
       </a>
-      <div class="nav-group">
+      <nav class="nav-group" aria-label="Field desk">
         <span class="nav-label">FIELD DESK</span>
         <button id="nav-report" class="nav-item current"><span aria-hidden="true">◉</span> Voice reporter</button>
         <button id="nav-drafts" class="nav-item"><span aria-hidden="true">▤</span> My drafts <small id="draft-count">0</small></button>
-      </div>
+      </nav>
       <div class="sidebar-bottom">
         <button id="settings" class="nav-item"><span aria-hidden="true">⚙</span> Settings</button>
-        <div class="privacy"><span></span> Private field notebook</div>
+
       </div>
     </aside>
     <main>
       <header class="topbar">
         <span class="breadcrumb">Field desk <span aria-hidden="true">/</span> <strong id="view-name">Voice reporter</strong></span>
-        <span class="local-marker"><span></span><span id="network">On-device workspace</span></span>
+        <span class="local-marker"><span></span><span id="network">Local voice workspace</span></span>
       </header>
       <section id="workspace" class="content">
         <div class="intro">
           <div>
             <h1>Voice reporter<span>.</span></h1>
-            <p>Speak in your own words. Check the story before you share it.</p>
+            <p>Record an eyewitness account, verify the facts, and share a brief with your editor.</p>
           </div>
           <label class="language">Spoken language
             <select id="language" aria-label="Spoken language">
-              <option value="auto">Auto-detect</option>
+              <option value="auto">Auto-detect Hindi / English</option>
               <option value="hi">हिन्दी · Hindi &amp; Hinglish</option>
               <option value="mr">मराठी · Marathi</option>
               <option value="or">ଓଡ଼ିଆ · Odia</option>
@@ -61,14 +61,18 @@
             </header>
             <div class="record-area">
               <div id="wave" class="wave" aria-hidden="true"></div>
+              <output id="record-time" class="record-time" aria-label="Recording duration" hidden>00:00</output>
               <button id="mic" class="mic" aria-label="Start a report"><span class="mic-shape" aria-hidden="true"></span></button>
               <h3 id="prompt-title">Tap to start reporting</h3>
               <p id="prompt" role="status" aria-live="polite">Tell us what happened in your own words.</p>
               <div class="record-actions">
                 <button id="stop" class="text-button" hidden>Finish answer</button>
+                <button id="repeat" class="text-button" hidden>Hear question again</button>
                 <button id="pause" class="text-button" hidden>Pause mic</button>
                 <button id="retry" class="text-button" hidden>Retry saved audio</button>
+                <button id="cancel-mic" class="text-button" hidden>Cancel microphone request</button>
                 <label class="import-button"><input type="file" id="audio-file" accept="audio/*"><span>Use an audio recording</span></label>
+                <button id="practice" class="text-button">Try a practice recording</button>
               </div>
               <div id="quick-answers" class="quick-answers" aria-label="Interview answer buttons" hidden></div>
               <div id="warning" class="warning" role="status" hidden></div>
@@ -85,9 +89,11 @@
             </header>
             <div class="tabs" aria-label="Notebook views">
               <button id="tab-transcript" aria-pressed="true">Transcript</button>
+              <button id="tab-facts" aria-pressed="false">Fact check</button>
               <button id="tab-report" aria-pressed="false">News brief</button>
             </div>
             <div id="transcript" class="journal-body" aria-live="polite"></div>
+            <div id="facts-sheet" class="journal-body" hidden></div>
             <div id="report" class="journal-body" hidden></div>
             <div class="local-footer"><span aria-hidden="true">◇</span> Drafts are saved in this browser</div>
           </section>
@@ -103,8 +109,7 @@
   <dialog id="settings-dialog">
     <form method="dialog" id="settings-form">
       <header><h2>Field settings</h2><button aria-label="Close settings" value="cancel">×</button></header>
-      <label>Speech recognition<select id="engine"><option value="local">On-device transcription</option><option value="device">Browser speech service</option></select></label>
-      <p class="hint">On-device transcription needs an initial model download. Browser speech may send audio to your browser vendor and is needed for live Odia transcription.</p>
+      <p class="hint">Speech recognition and read-back run on this device. Start online the first time to download the language models.</p>
       <label>Report labels<select id="publication"><option value="auto">Same as spoken language</option><option value="hi">Hindi</option><option value="mr">Marathi</option><option value="or">Odia</option><option value="en">English</option></select></label>
       <p class="hint">Spoken facts and exact quotations retain their original wording.</p>
       <label>Editor's WhatsApp number<input id="whatsapp-number" type="tel" placeholder="+91 …" autocomplete="off"><small>Optional, use the country code.</small></label>

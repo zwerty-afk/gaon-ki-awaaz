@@ -6,7 +6,7 @@ import desk from './api/desk.js';
 const assets = new Map([
   ['.html', 'text/html; charset=utf-8'], ['.css', 'text/css; charset=utf-8'],
   ['.js', 'text/javascript; charset=utf-8'], ['.webmanifest', 'application/manifest+json'],
-  ['.ico', 'image/x-icon']
+  ['.ico', 'image/x-icon'], ['.m4a', 'audio/mp4']
 ]);
 
 createServer(async (req, res) => {

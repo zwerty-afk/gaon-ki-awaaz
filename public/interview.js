@@ -4,6 +4,7 @@ const copy = {
     event: 'What happened?',
     place: 'Where exactly did it happen?',
     time: 'When did it happen?',
+    timeHint: 'You said “{value}”. About what time did it happen?',
     impact: 'Was anyone injured or otherwise affected?',
     witness: 'Did you see the incident yourself?',
     impactWitness: 'Did you see the consequences yourself?',
@@ -38,6 +39,7 @@ const copy = {
     event: 'क्या हुआ था?',
     place: 'यह घटना ठीक कहाँ हुई?',
     time: 'घटना कब हुई थी?',
+    timeHint: 'आपने “{value}” कहा। घटना लगभग कितने बजे हुई?',
     impact: 'क्या कोई घायल हुआ या किसी पर असर पड़ा?',
     witness: 'क्या आपने घटना खुद देखी?',
     impactWitness: 'क्या आपने इसका असर खुद देखा?',
@@ -72,6 +74,7 @@ const copy = {
     event: 'काय घडलं?',
     place: 'ही घटना नेमकी कुठे घडली?',
     time: 'घटना कधी घडली?',
+    timeHint: 'तुम्ही “{value}” म्हटलं. घटना साधारण किती वाजता घडली?',
     impact: 'कोणी जखमी झालं किंवा कोणावर परिणाम झाला का?',
     witness: 'तुम्ही घटना स्वतः पाहिली का?',
     impactWitness: 'तुम्ही घटनेचा परिणाम स्वतः पाहिला का?',
@@ -106,6 +109,7 @@ const copy = {
     event: 'କ’ଣ ଘଟିଲା?',
     place: 'ଘଟଣାଟି ଠିକ୍ କେଉଁଠାରେ ଘଟିଲା?',
     time: 'ଘଟଣାଟି କେବେ ଘଟିଲା?',
+    timeHint: 'ଆପଣ “{value}” କହିଲେ। ଘଟଣାଟି ପ୍ରାୟ କେତେବେଳେ ଘଟିଲା?',
     impact: 'କେହି ଆହତ କିମ୍ବା ପ୍ରଭାବିତ ହୋଇଛନ୍ତି କି?',
     witness: 'ଆପଣ ଘଟଣାଟି ନିଜେ ଦେଖିଲେ କି?',
     impactWitness: 'ଆପଣ ଏହାର ପ୍ରଭାବ ନିଜେ ଦେଖିଲେ କି?',
@@ -138,7 +142,7 @@ const copy = {
 };
 
 export const locales = {en: 'en-IN', hi: 'hi-IN', mr: 'mr-IN', or: 'or-IN'};
-export const text = (lang, key, value = '') => (copy[lang] || copy.en)[key]?.replace('{value}', value) || '';
+export const text = (lang, key, value = '') => (copy[lang] || copy.en)[key]?.replace('{value}', () => value) || '';
 
 const commands = {
   yes: /^(?:yes(?: please| send it)?|yeah|correct|right|confirmed|approve|haan?(?: bhej do)?|han|sahi(?: hai)?|bilkul|हाँ(?: भेज दो)?|हां(?: भेज दो)?|हा[ँं]|सही(?: है)?|बिल्कुल|ठीक(?: है)?|हो(?:य)?|बरोबर(?: आहे)?|ହଁ|ଠିକ୍(?: ଅଛି)?)$/iu,
@@ -210,7 +214,7 @@ const firstMatch = (value, patterns) => patterns.map(pattern => value.match(patt
 
 export function extract(account) {
   const clean = account.replace(/^(?:(?:um+|uh+|erm|well|मतलब|अं|umm|म्हणजे)\s*[,।]?\s+)+/iu, '').replace(/\b(\w+)(?:\s+\1\b)+/giu, '$1');
-  const separated = clean.replace(/\s+(?=(?:sarpan(?:ch|th)\s+ne\b|सरपंच\s+ने|police\s+(?:said|told)\b))/giu, ', ');
+  const separated = clean.replace(/\s+(?:मैंने (?:खुद )?देखा कि|i saw that|mainn?e (?:khud )?dekha ki)\s+/giu, ', ').replace(/\s+(?=(?:sarpan(?:ch|th)\s+ne\b|सरपंच\s+ने|police\s+(?:said|told)\b))/giu, ', ');
   const clauses = split(separated).flatMap(part => part.split(/\s+(?:and|और|आणि|ଏବଂ)\s+(?=.{0,55}(?:injur|hurt|घायल|जखमी|ଆହତ))/iu));
   const event = clauses.find(part => events.test(part) && !(sources.test(part) && sourceSpeech.test(part)));
   const impact = clauses.find(part => impacts.test(part) && part !== event);
@@ -227,7 +231,7 @@ export function newDraft() {
   return {
     id: globalThis.crypto.randomUUID(), created: new Date().toISOString(), language: 'hi', phase: 'idle',
     account: '', dialogue: [], facts: {}, asked: [], verified: {}, report: null, approved: false,
-    receipt: '', pending: null, channel: ''
+    receipt: '', pending: null, channel: '', correctionField: '', practice: false
   };
 }
 
@@ -244,8 +248,9 @@ export function nextQuestion(draft) {
   ];
   for (const [key, needed, field] of questions) {
     if (!needed || asked.includes(key)) continue;
-    const question = key.startsWith('check') ? 'check' : key;
-    return {key, field, prompt: text(draft.language, question, facts[field])};
+    const wording = key.startsWith('check') ? 'check' : key === 'time' && facts.time ? 'timeHint' : key;
+    const referenced = field ? facts[field] : facts[key];
+    return {key, field, prompt: text(draft.language, wording, referenced)};
   }
   return null;
 }
@@ -286,6 +291,44 @@ export function recordAnswer(draft, question, value) {
 const numberWords = 'zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|ek|do|teen|tin|char|chaar|paanch|panch|chhe|saat|aath|nau|das|एक|दो|दोन|तीन|चार|पाँच|पाच|छह|सहा|सात|आठ|नौ|नऊ|दस|दहा|ଏକ|ଦୁଇ|ତିନି|ଚାରି|ପାଞ୍ଚ';
 const number = '(?:[0-9०-९୦-୯]+|(?:' + numberWords + ')(?![\\p{L}\\p{M}]))';
 const replacement = new RegExp('(?:not|नहीं|नही|नव्हे|नाही|नव्हत(?:े|ं)|nahi|instead(?: of)?|rather than|ନୁହେଁ)\\s*[,،]?\\s*(' + number + ')|(' + number + ')\\s*(?:instead of|rather than)', 'iu');
+
+export const evidenceFields = ['event', 'place', 'time', 'impact', 'source', 'quote'];
+
+export function evidenceRows(draft) {
+  return evidenceFields.map(key => {
+    const value = draft.facts[key] || '';
+    const confirmed = Boolean(value && (draft.verified?.[key] ||
+      (key === 'event' && draft.facts.witness) ||
+      (key === 'impact' && (draft.facts.impactWitness || draft.facts.impactSource)) ||
+      (['source', 'quote'].includes(key) && draft.facts.direct)));
+    return {key, value, confirmed, skipped: !value && draft.asked.includes(key)};
+  });
+}
+
+export function correctField(draft, field, words) {
+  if (!evidenceFields.includes(field)) return false;
+  const value = trim(words);
+  if (!value || answerIntent(value)) return false;
+  const spans = extract(value);
+  const replacement = spans[field] || value;
+  if (replacement.length > 500) return false;
+  if (field === 'place' && !spans.place && (spans.event || spans.time || spans.impact || value.split(/\s+/u).length > 8)) return false;
+  const previous = draft.facts[field];
+  if (previous && ['place','time','impact'].includes(field) && draft.facts.event) {
+    draft.facts.event = draft.facts.event.replace(new RegExp(escapePattern(previous), 'giu'), () => replacement);
+  }
+  if (field === 'source' && fold(previous || '') !== fold(replacement)) {
+    draft.facts.direct = false;
+    delete draft.facts.quote;
+    draft.asked = draft.asked.filter(key => !['direct', 'quote'].includes(key));
+  }
+  draft.facts[field] = replacement;
+  draft.verified[field] = true;
+  draft.correctionField = '';
+  draft.approved = false;
+  draft.receipt = '';
+  return true;
+}
 
 export function correct(draft, value) {
   const clean = trim(value);

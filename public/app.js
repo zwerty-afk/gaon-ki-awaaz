@@ -1,9 +1,8 @@
-import {newDraft, nextQuestion, recordAnswer, extract, correct, buildReport, reportText, text, command, answerIntent, answerChoices, locales, languageOf} from './interview.js';
+import {newDraft, nextQuestion, recordAnswer, extract, correct, buildReport, reportText, text, command, answerIntent, answerChoices, locales, languageOf, evidenceRows, correctField} from './interview.js';
 import {listDrafts, putDraft, putAudio, getAudio, removeAudio} from './storage.js';
 import {Recorder, model, fromFile, speak, stopSpeaking, unlockSpeech} from './voice.js';
 
 const $ = id => document.getElementById(id);
-const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
 const readPref = (key, fallback = '') => {
   try { return localStorage.getItem(key) || fallback; } catch { return fallback; }
 };
@@ -19,8 +18,6 @@ let question;
 let unclear = {key: '', count: 0};
 let handsFree = false;
 let speechToken = 0;
-let activeNative;
-let nativeFinal = '';
 let interim = '';
 let turnId = '';
 let turnStart;
@@ -31,9 +28,10 @@ let processed = false;
 let warning = '';
 let deskCode = '';
 let voicePaused = false;
+let micRequest = 0;
 let desk = {email: false, extraction: false};
 let prefs = {
-  language: readPref('field-language', 'hi'), engine: readPref('field-engine', 'local'),
+  language: readPref('field-language', 'hi'),
   publication: readPref('field-publication', 'auto'), whatsapp: readPref('field-whatsapp'), email: readPref('field-email')
 };
 
@@ -44,6 +42,20 @@ const shortcutCopy = {
   hi: '“रुको” · “दोबारा सुनाओ” · “सेव करो”',
   mr: '“थांबा” · “पुन्हा वाचा” · “जतन करा”',
   or: '“ଅପେକ୍ଷା କରନ୍ତୁ” · “ପୁଣି ପଢ଼ନ୍ତୁ” · “ସେଭ୍ କରନ୍ତୁ”'
+};
+
+const factLabels = {
+  en: {event: 'Incident', place: 'Place', time: 'Time', impact: 'Impact', source: 'Source', quote: 'Quotation'},
+  hi: {event: 'घटना', place: 'स्थान', time: 'समय', impact: 'असर', source: 'स्रोत', quote: 'उद्धरण'},
+  mr: {event: 'घटना', place: 'ठिकाण', time: 'वेळ', impact: 'परिणाम', source: 'स्रोत', quote: 'उद्धरण'},
+  or: {event: 'ଘଟଣା', place: 'ସ୍ଥାନ', time: 'ସମୟ', impact: 'ପ୍ରଭାବ', source: 'ଉତ୍ସ', quote: 'ଉଦ୍ଧୃତି'}
+};
+
+const practiceApproved = {
+  en: 'Practice brief approved. You can save or download it. Start a new report to send a story to your editor.',
+  hi: 'अभ्यास रिपोर्ट मंज़ूर है। इसे सेव या डाउनलोड करें। संपादक को खबर भेजने के लिए नई रिकॉर्डिंग शुरू करें।',
+  mr: 'सरावाचा मसुदा मंजूर झाला. तो जतन किंवा डाउनलोड करा. संपादकाला बातमी पाठवण्यासाठी नवीन अहवाल सुरू करा.',
+  or: 'ଅଭ୍ୟାସ ଖବର ଅନୁମୋଦିତ। ଏହାକୁ ସେଭ୍ କିମ୍ବା ଡାଉନଲୋଡ୍ କରନ୍ତୁ।'
 };
 
 const quickLabels = {
@@ -60,7 +72,7 @@ const unclearNotice = {
 };
 
 const status = {
-  idle: ['Ready', 'Tap to start reporting'], opening: ['Getting ready', 'Opening microphone'],
+  idle: ['Ready', 'Tap to start reporting'], opening: ['Getting ready', 'Allow microphone access'],
   listening: ['Listening', 'Speak now'], thinking: ['Understanding', 'Working on your recording'],
   clarifying: ['Clarifying', 'One question at a time'], generating: ['Generating', 'Putting your report together'],
   reading: ['Reading aloud', 'Listen to your report'], reviewing: ['Review', 'Verify your report'],
@@ -142,6 +154,40 @@ function selectedTab(name) {
   render();
 }
 
+function factCorrectionPrompt(key) {
+  const label = factLabels[draft.language]?.[key] || factLabels.en[key];
+  const prompts = {en: 'Say the corrected detail', hi: 'सही जानकारी बोलें', mr: 'योग्य तपशील सांगा', or: 'ସଠିକ୍ ସୂଚନା କୁହନ୍ତୁ'};
+  return label + ' · ' + (prompts[draft.language] || prompts.en);
+}
+
+function renderFacts() {
+  const container = $('facts-sheet');
+  container.replaceChildren();
+  if (!draft.account) {
+    container.append(journalEmpty('◇', 'Facts appear after recording', 'Review the place, time, impact, and sources before approving your brief.'));
+    return;
+  }
+  const list = element('dl', '', 'fact-list');
+  const editable = draft.report && !['opening', 'thinking', 'generating', 'sending', 'listening'].includes(mode);
+  for (const fact of evidenceRows(draft)) {
+    const row = element('div', '', 'fact-row');
+    const label = factLabels[draft.language]?.[fact.key] || factLabels.en[fact.key];
+    const value = element('dd', fact.value || '—');
+    const status = element('small', fact.confirmed ? 'Confirmed' : fact.skipped ? 'Unavailable' : fact.value ? 'Needs verification' : 'Pending', 'fact-status');
+    status.dataset.verified = String(fact.confirmed);
+    value.append(status);
+    row.append(element('dt', label), value);
+    if (editable) {
+      const edit = action('Correct', () => beginFactCorrection(fact.key), true);
+      edit.className = 'text-button';
+      edit.setAttribute('aria-label', 'Correct ' + fact.key);
+      row.append(edit);
+    }
+    list.append(row);
+  }
+  container.append(element('p', 'Review original wording and confirm corrections by voice.', 'notebook-guide'), list);
+}
+
 function renderReport() {
   const container = $('report');
   container.replaceChildren();
@@ -152,7 +198,8 @@ function renderReport() {
   }
   const item = element('article', '', 'report-card');
   item.lang = locales[publication()];
-  item.append(element('small', draft.approved ? (draft.receipt ? 'EMAIL ACCEPTED' : 'APPROVED') : 'FOR REVIEW', 'dateline'));
+  const label = draft.approved ? (draft.receipt ? 'EMAIL ACCEPTED' : 'APPROVED') : 'FOR REVIEW';
+  item.append(element('small', (draft.practice ? 'PRACTICE RECORDING · ' : '') + label, 'dateline'));
   item.append(element('h3', report.headline), element('p', report.dateline, 'dateline'));
   for (const sentence of report.body) item.append(element('p', sentence));
   if (report.quotation) item.append(element('blockquote', report.quotation));
@@ -165,8 +212,10 @@ function renderReport() {
     buttons.append(action('Save draft', saveFromButton, true));
     if (!draft.approved && draft.phase === 'review') buttons.append(action('Approve', approveFromButton));
     if (draft.approved && draft.phase === 'approved') {
-      buttons.append(action('Email', () => confirmFromButton('email')));
-      buttons.append(action('WhatsApp', () => confirmFromButton('whatsapp'), true));
+      if (!draft.practice) {
+        buttons.append(action('Email', () => confirmFromButton('email')));
+        buttons.append(action('WhatsApp', () => confirmFromButton('whatsapp'), true));
+      }
       buttons.append(action('Download', download, true));
     }
     if (draft.phase === 'confirm') {
@@ -197,9 +246,13 @@ function render() {
   $('wave').classList.toggle('active', recording || ['reading', 'speaking'].includes(mode));
   $('mic').setAttribute('aria-label', recording ? 'Finish answer' : ['speaking', 'reading'].includes(mode) ? 'Interrupt and speak' : mode === 'idle' ? 'Start a report' : 'Resume microphone');
   $('mic').disabled = ['opening', 'thinking', 'generating', 'sending', 'pending'].includes(mode);
+  $('record-time').hidden = !recording;
   $('stop').hidden = !recording;
+  $('repeat').hidden = !prompt || !['clarifying', 'paused', 'correcting', 'reviewing'].includes(mode);
+  $('practice').hidden = draft.phase !== 'idle' || mode !== 'idle';
   $('pause').hidden = !recording;
   $('retry').hidden = mode !== 'pending';
+  $('cancel-mic').hidden = mode !== 'opening';
   $('audio-file').disabled = ['opening', 'thinking', 'generating', 'sending', 'pending', 'listening'].includes(mode);
   $('audio-file').closest('label').hidden = $('audio-file').disabled;
   $('warning').textContent = warning;
@@ -216,9 +269,12 @@ function render() {
   $('new-report').hidden = draft.phase === 'idle';
   $('tab-transcript').setAttribute('aria-pressed', String(tab === 'transcript'));
   $('tab-report').setAttribute('aria-pressed', String(tab === 'report'));
+  $('tab-facts').setAttribute('aria-pressed', String(tab === 'facts'));
   $('transcript').hidden = tab !== 'transcript';
   $('report').hidden = tab !== 'report';
+  $('facts-sheet').hidden = tab !== 'facts';
   if (tab === 'transcript') renderTranscript();
+  else if (tab === 'facts') renderFacts();
   else renderReport();
 }
 
@@ -238,15 +294,16 @@ function cancelSpeech() {
 
 function speakHere(words, language) {
   return speak(words, locales[language], recorder.context, source => {
-    $('state').textContent = source === 'neural' ? 'Speaking · on-device voice' : 'Speaking · browser voice';
+    $('state').textContent = source === 'neural' ? 'Speaking · on-device voice' : 'Speaking · quick local voice';
   });
 }
 
 async function say(words, next = 'clarifying', listen = handsFree) {
   const token = ++speechToken;
   state('speaking', words);
-  await speakHere(words, draft.language);
+  const played = await speakHere(words, draft.language);
   if (token !== speechToken) return;
+  if (!played && !warning) warning = 'Use Hear question again if sound did not start.';
   state(next, words);
   if (listen && handsFree) listenNow();
 }
@@ -268,6 +325,10 @@ async function ask(next = true) {
   return say(question.prompt, 'clarifying', next);
 }
 
+function approvalPrompt() {
+  return draft.practice ? (practiceApproved[draft.language] || practiceApproved.en) : text(draft.language, 'approved');
+}
+
 function verificationPrompt() {
   return text(draft.language, 'verify');
 }
@@ -282,7 +343,7 @@ async function readReport(listen = handsFree) {
   if (token !== speechToken) return;
   const approved = draft.approved;
   draft.phase = approved ? 'approved' : 'review';
-  return say(approved ? text(draft.language, 'approved') : verificationPrompt(), approved ? 'approved' : 'reviewing', listen);
+  return say(approved ? approvalPrompt() : verificationPrompt(), approved ? 'approved' : 'reviewing', listen);
 }
 
 async function generate(listen = handsFree) {
@@ -310,8 +371,8 @@ async function interpret(words, hint) {
   const answer = words.trim();
   const intent = ['interview', 'review', 'confirm'].includes(draft.phase) ? answerIntent(answer) : command(answer);
   if (!answer || /^\s*(?:\[.*\]|\(.*\)|[.?!।…♪]+)\s*$/u.test(answer)) return retryPrompt();
-  if (draft.phase === 'account' && (prefs.language === 'auto' || prefs.language === 'or')) {
-    draft.language = prefs.language === 'or' ? 'or' : languageOf(answer, hint, draft.language);
+  if (draft.phase === 'account' && prefs.language === 'auto' && !draft.practice) {
+    draft.language = languageOf(answer, hint, draft.language);
   }
   interim = '';
   if (intent === 'resume') {
@@ -333,6 +394,7 @@ async function interpret(words, hint) {
   const expectsReportCommand = ['review', 'approved', 'confirm'].includes(draft.phase);
   if (expectsReportCommand && ['email', 'whatsapp', 'send'].includes(intent)) {
     if (!draft.approved) return say(verificationPrompt(), 'reviewing');
+    if (draft.practice) return say(approvalPrompt(), 'approved');
     return confirm(intent === 'send' ? 'email' : intent);
   }
   if (draft.phase === 'confirm') {
@@ -340,7 +402,7 @@ async function interpret(words, hint) {
     if (['no', 'skip'].includes(intent)) {
       draft.phase = 'approved';
       await persist();
-      return say(text(draft.language, 'approved'), 'approved');
+      return say(approvalPrompt(), 'approved');
     }
     return say(text(draft.language, 'yesNo'), 'confirming');
   }
@@ -378,13 +440,14 @@ async function interpret(words, hint) {
       await persist();
       return say(text(draft.language, 'correction'), 'correcting');
     }
-    if (correct(draft, answer)) {
+    const corrected = draft.correctionField ? correctField(draft, draft.correctionField, answer) : correct(draft, answer);
+    if (corrected) {
       addTurn('reporter', answer);
       if (!draft.asked.includes('direct') && draft.facts.source) return ask();
       return generate();
     }
-    if (draft.phase === 'approved') return say(text(draft.language, 'approved'), 'approved');
-    return say(text(draft.language, 'correction'), 'correcting');
+    if (draft.phase === 'approved') return say(approvalPrompt(), 'approved');
+    return say(draft.correctionField ? factCorrectionPrompt(draft.correctionField) : text(draft.language, 'correction'), 'correcting');
   }
 }
 
@@ -412,7 +475,6 @@ async function chooseAnswer(intent) {
   try {
     recorder.stop();
     cancelSpeech();
-    await endNative(true);
     interim = '';
     voicePaused = false;
     if (draft.pending?.id === activeTurn) {
@@ -429,8 +491,8 @@ function promptForPhase() {
   if (draft.phase === 'interview') return nextQuestion(draft)?.prompt || text(draft.language, 'event');
   if (draft.phase === 'confirm') return text(draft.language, 'confirm', channelName(draft.channel));
   if (draft.phase === 'review') return verificationPrompt();
-  if (draft.phase === 'correction') return text(draft.language, 'correction');
-  if (draft.phase === 'approved') return text(draft.language, 'approved');
+  if (draft.phase === 'correction') return draft.correctionField ? factCorrectionPrompt(draft.correctionField) : text(draft.language, 'correction');
+  if (draft.phase === 'approved') return approvalPrompt();
   return text(draft.language, 'intro');
 }
 
@@ -449,59 +511,6 @@ function downloadProgress(percent) {
   }
 }
 
-function usesNative() {
-  return Boolean(Recognition) && (prefs.engine === 'device' || draft.language === 'or' || prefs.language === 'or');
-}
-
-function startNative() {
-  nativeFinal = '';
-  if (!usesNative()) return;
-  const native = new Recognition();
-  activeNative = native;
-  native.lang = locales[prefs.language === 'auto' ? draft.language : prefs.language];
-  native.interimResults = true;
-  native.continuous = true;
-  native.onresult = event => {
-    if (activeNative !== native) return;
-    nativeFinal = '';
-    let live = '';
-    for (const result of event.results) {
-      if (result.isFinal) nativeFinal += ' ' + result[0].transcript;
-      else live += ' ' + result[0].transcript;
-    }
-    interim = (nativeFinal + live).trim();
-    if (tab === 'transcript') renderTranscript();
-  };
-  native.onerror = event => {
-    if (activeNative !== native || ['aborted', 'no-speech'].includes(event.error)) return;
-    if (draft.language === 'or') warn('Odia browser recognition is unavailable. The audio is kept on this device.');
-  };
-  try { native.start(); } catch {}
-}
-
-async function endNative(cancel = false) {
-  const native = activeNative;
-  if (!native) return '';
-  if (cancel) {
-    activeNative = undefined;
-    try { native.abort(); } catch {}
-    return '';
-  }
-  await new Promise(resolve => {
-    const timer = setTimeout(resolve, 800);
-    native.onend = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    try { native.stop(); } catch {
-      clearTimeout(timer);
-      resolve();
-    }
-  });
-  activeNative = undefined;
-  return nativeFinal.trim() || interim.trim();
-}
-
 function listenNow() {
   if (!recorder.context || recorder.active || !handsFree) return;
   interim = '';
@@ -510,7 +519,6 @@ function listenNow() {
   turnStart = Date.now();
   state(voicePaused ? 'paused' : 'listening');
   recorder.start(draft.phase === 'account');
-  startNative();
 }
 
 function checkpoint(samples) {
@@ -521,8 +529,8 @@ function checkpoint(samples) {
   const pending = {id, draftId: target.id, samples, language: languageForAudio(), time: turnStart};
   target.pending = {id};
   putAudio(pending).then(persist).catch(() => {}).finally(() => { checkpointing = false; });
-  if (warm && !usesNative() && !preview) {
-    preview = model('transcribe', {audio: samples, language: pending.language}).then(result => {
+  if (warm && !preview) {
+    preview = model('transcribe', {audio: samples, language: pending.language, keywords: speechHints()}).then(result => {
       if (recorder.active && turnId === id && result.words) {
         interim = result.words;
         if (tab === 'transcript') renderTranscript();
@@ -532,12 +540,21 @@ function checkpoint(samples) {
 }
 
 const recorder = new Recorder({
-  level: amount => $('wave').style.setProperty('--level', String(Math.min(1.3, Math.max(0.2, amount * 21)))),
+  level: amount => {
+    $('wave').style.setProperty('--level', String(Math.min(1.3, Math.max(0.2, amount * 21))));
+    const seconds = Math.max(0, Math.floor((Date.now() - turnStart) / 1000));
+    $('record-time').value = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+  },
   checkpoint,
   stop: finishTurn,
+  lost: () => {
+    handsFree = false;
+    cancelSpeech();
+    state('paused', promptForPhase());
+    warn('The microphone disconnected. Tap the microphone to choose an available input.');
+  },
   silent: async () => {
     recorder.stop();
-    await endNative(true);
     handsFree = false;
     recorder.close();
     state('paused', promptForPhase());
@@ -546,29 +563,45 @@ const recorder = new Recorder({
 });
 
 function languageForAudio() {
-  return prefs.language === 'auto' ? (draft.phase === 'account' ? '' : draft.language) : prefs.language;
+  if (draft.practice) return 'hi';
+  return prefs.language === 'auto' ? (['idle','account'].includes(draft.phase) ? '' : draft.language) : prefs.language;
+}
+
+function speechHints() {
+  return [draft.facts.place, draft.facts.source].filter(Boolean);
 }
 
 async function prepareMic() {
-  if (!navigator.mediaDevices?.getUserMedia || !globalThis.AudioWorkletNode) {
+  if (!isSecureContext || !navigator.mediaDevices?.getUserMedia || !globalThis.AudioContext) {
     warn('Microphone access requires a supported browser on HTTPS or localhost.');
     return false;
   }
-  state('opening');
+  const request = ++micRequest;
+  state('opening', 'Choose Allow in the browser to begin recording.');
   try {
     await recorder.open();
-    return true;
-  } catch {
+    return request === micRequest;
+  } catch (error) {
+    if (request !== micRequest) return false;
     state(idleMode(), promptForPhase());
-    warn('Could not open the microphone. Check browser permissions or use an audio recording.');
+    const message = error.name === 'NotAllowedError' ? 'Microphone permission is blocked for this address. Allow it in your browser site settings, then tap again.' :
+      error.name === 'NotFoundError' ? 'No microphone was found. Connect an input or use an audio recording.' :
+        'Could not open the microphone. Check the selected input or use an audio recording.';
+    warn(message);
     return false;
   }
+}
+
+function cancelMicRequest() {
+  if (mode !== 'opening') return;
+  micRequest++;
+  recorder.close();
+  state(idleMode(), draft.phase === 'idle' ? '' : promptForPhase());
 }
 
 async function mic() {
   if (recorder.active && voicePaused) {
     recorder.stop();
-    await endNative(true);
     voicePaused = false;
     return listenNow();
   }
@@ -580,7 +613,7 @@ async function mic() {
   warning = '';
   if (!await prepareMic()) return;
   handsFree = true;
-  if (!warm && !usesNative()) {
+  if (!warm) {
     model('warm', {language: languageForAudio()}, downloadProgress).then(() => { warm = true; }).catch(() => {});
   }
   if (draft.phase === 'idle') {
@@ -600,13 +633,12 @@ async function finishTurn() {
   const samples = recorder.stop();
   const id = turnId;
   state('thinking');
-  const spoken = await endNative();
-  if (!samples && !spoken) {
+  if (!samples) {
     processed = false;
     return retryPrompt();
   }
   try {
-    await processAudio({id, draftId: draft.id, samples, language: languageForAudio(), time: turnStart}, spoken);
+    await processAudio({id, draftId: draft.id, samples, language: languageForAudio(), time: turnStart});
   } finally {
     processed = false;
   }
@@ -617,33 +649,29 @@ async function retryPrompt() {
   return unclearAnswer();
 }
 
-async function processAudio(record, spoken = '') {
+async function processAudio(record) {
   draft.pending = {id: record.id};
   if (record.samples) await putAudio(record).catch(() => {});
   await persist();
-  state('thinking', 'Turning your recording into text.');
-  let words = spoken;
-  let language = record.language;
-  if (!words) {
-    try {
-      if (language === 'or') throw new Error('Odia browser recognition is needed for this prototype.');
-      if (preview) await preview;
-      if (!record.samples || record.samples.length < 2400) throw new Error('No clear audio was captured.');
-      const result = await model('transcribe', {audio: record.samples, language}, downloadProgress);
-      words = result.words;
-      language = result.language;
-      warm = true;
-    } catch {
-      handsFree = false;
-      recorder.close();
-      state('pending', 'Your audio is saved on this device.');
-      warn(language === 'or' ? 'Odia needs a live browser speech turn. Start a new report or switch language to try this recording.' : 'Speech processing could not finish. Reconnect and retry the saved audio.');
-      return;
-    }
+  state('thinking', 'Transcribing on this device.');
+  let result;
+  try {
+    if (preview) await preview;
+    if (!record.samples || record.samples.length < 1500) throw new Error('No clear audio was captured.');
+    result = await model('transcribe', {
+      audio: record.samples, language: record.language, keywords: speechHints()
+    }, downloadProgress);
+    warm = true;
+  } catch {
+    handsFree = false;
+    recorder.close();
+    state('pending', 'Your audio is saved on this device.');
+    warn('The speech pack could not finish. Reconnect if needed and retry the saved audio.');
+    return;
   }
   const previous = draft.pending;
   draft.pending = null;
-  const followup = interpret(words, language);
+  const followup = interpret(result.words, result.language);
   await persist();
   if (previous) removeAudio(previous.id).catch(() => {});
   return followup;
@@ -658,7 +686,6 @@ async function retryAudio() {
     warn('Saved audio is unavailable. Please record that answer again.');
     return persist();
   }
-  if (prefs.language !== 'or' && record.language === 'or') record.language = prefs.language === 'auto' ? '' : prefs.language;
   warning = '';
   await processAudio(record);
 }
@@ -690,12 +717,51 @@ async function importAudio(event) {
   }
 }
 
+async function startPractice() {
+  if (draft.phase !== 'idle' || mode !== 'idle') return;
+  unlockSpeech();
+  warning = '';
+  handsFree = false;
+  draft.practice = true;
+  draft.language = 'hi';
+  draft.phase = 'account';
+  state('thinking', 'Opening a fictional practice recording.');
+  try {
+    const response = await fetch('/practice.m4a');
+    if (!response.ok) throw new Error('Practice recording unavailable.');
+    const samples = await fromFile(await response.blob());
+    await processAudio({id: crypto.randomUUID(), draftId: draft.id, samples, language: 'hi', time: Date.now()});
+  } catch {
+    draft = newDraft();
+    state('idle', '');
+    warn('Could not open the practice recording. You can record your own account.');
+  }
+}
+
+async function repeatQuestion() {
+  if (!prompt || !['clarifying', 'paused', 'correcting', 'reviewing'].includes(mode)) return;
+  unlockSpeech();
+  warning = '';
+  await say(promptForPhase(), idleMode(), handsFree);
+}
+
+async function beginFactCorrection(key) {
+  if (!draft.report || ['opening', 'thinking', 'generating', 'sending', 'listening'].includes(mode)) return;
+  unlockSpeech();
+  const resume = handsFree;
+  await stopForButton();
+  handsFree = resume;
+  draft.phase = 'correction';
+  draft.correctionField = key;
+  await persist();
+  return say(factCorrectionPrompt(key), 'correcting', handsFree);
+}
+
 async function pauseMic() {
   handsFree = false;
   const pendingId = turnId;
   recorder.stop();
   recorder.close();
-  await endNative(true);
   if (pendingId && draft.pending?.id === pendingId) {
     draft.pending = null;
     await removeAudio(pendingId).catch(() => {});
@@ -709,7 +775,7 @@ async function approve() {
   draft.approved = true;
   draft.phase = 'approved';
   await persist();
-  return say(text(draft.language, 'approved'), 'approved');
+  return say(approvalPrompt(), 'approved');
 }
 
 function channelName(channel) {
@@ -717,7 +783,7 @@ function channelName(channel) {
 }
 
 async function confirm(channel) {
-  if (!draft.report || !draft.approved) return;
+  if (!draft.report || !draft.approved || draft.practice) return;
   draft.phase = 'confirm';
   draft.channel = channel;
   await persist();
@@ -725,7 +791,7 @@ async function confirm(channel) {
 }
 
 async function send() {
-  if (!draft.approved || draft.phase !== 'confirm' || !draft.report) return;
+  if (!draft.approved || draft.phase !== 'confirm' || !draft.report || draft.practice) return;
   const channel = draft.channel;
   const brief = draft.report;
   const words = reportText(brief);
@@ -767,7 +833,6 @@ async function send() {
 
 async function stopForButton() {
   recorder.stop();
-  await endNative(true);
   cancelSpeech();
   interim = '';
   handsFree = false;
@@ -798,7 +863,7 @@ async function cancelFromButton() {
   await stopForButton();
   draft.phase = 'approved';
   await persist();
-  return say(text(draft.language, 'approved'), 'approved', false);
+  return say(approvalPrompt(), 'approved', false);
 }
 
 async function saveFromButton() {
@@ -808,7 +873,8 @@ async function saveFromButton() {
 }
 
 function download() {
-  const url = URL.createObjectURL(new Blob([reportText(draft.report)], {type: 'text/plain;charset=utf-8'}));
+  const content = draft.practice ? 'PRACTICE RECORDING\n\n' + reportText(draft.report) : reportText(draft.report);
+  const url = URL.createObjectURL(new Blob([content], {type: 'text/plain;charset=utf-8'}));
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = 'gaon-ki-awaaz-' + draft.id.slice(0, 8) + '.txt';
@@ -873,7 +939,6 @@ async function startOver() {
 }
 
 function settings() {
-  $('engine').value = prefs.engine;
   $('publication').value = prefs.publication;
   $('whatsapp-number').value = prefs.whatsapp;
   $('editor-email').value = prefs.email;
@@ -884,12 +949,11 @@ function settings() {
 $('settings-dialog').addEventListener('close', () => {
   if ($('settings-dialog').returnValue !== 'save') return;
   const previousPublication = prefs.publication;
-  prefs.engine = $('engine').value;
   prefs.publication = $('publication').value;
   prefs.whatsapp = $('whatsapp-number').value.trim();
   prefs.email = $('editor-email').value.trim();
   deskCode = $('desk-code').value;
-  for (const key of ['engine', 'publication', 'whatsapp', 'email']) savePref('field-' + key, prefs[key]);
+  for (const key of ['publication', 'whatsapp', 'email']) savePref('field-' + key, prefs[key]);
   if (draft.report && previousPublication !== prefs.publication) {
     draft.report = buildReport(draft, publication());
     draft.approved = false;
@@ -907,13 +971,17 @@ function network() {
 $('mic').addEventListener('click', mic);
 $('stop').addEventListener('click', finishTurn);
 $('pause').addEventListener('click', pauseMic);
+$('repeat').addEventListener('click', repeatQuestion);
+$('practice').addEventListener('click', startPractice);
 $('retry').addEventListener('click', retryAudio);
+$('cancel-mic').addEventListener('click', cancelMicRequest);
 $('new-report').addEventListener('click', startOver);
 $('settings').addEventListener('click', settings);
 $('nav-report').addEventListener('click', () => view(false));
 $('nav-drafts').addEventListener('click', () => view(true));
 $('tab-transcript').addEventListener('click', () => selectedTab('transcript'));
 $('tab-report').addEventListener('click', () => selectedTab('report'));
+$('tab-facts').addEventListener('click', () => selectedTab('facts'));
 $('audio-file').addEventListener('click', unlockSpeech);
 $('audio-file').addEventListener('change', importAudio);
 $('language').value = prefs.language;
@@ -921,23 +989,18 @@ $('language').addEventListener('change', event => {
   prefs.language = event.target.value;
   savePref('field-language', prefs.language);
   if (['idle', 'account'].includes(draft.phase)) draft.language = prefs.language === 'auto' ? 'hi' : prefs.language;
-  if (prefs.language === 'or') {
-    warn(Recognition ? 'Odia live recognition uses your browser speech service, which may process audio online.' :
-      'Odia live speech needs a browser with speech recognition, such as Chrome.');
-  } else if (mode === 'idle') {
-    warn('');
-  }
+  warm = false;
+  if (mode === 'idle') warn('');
 });
 globalThis.addEventListener('online', () => {
   network();
-  if (mode === 'pending' && draft.pending && prefs.language !== 'or') retryAudio();
+  if (mode === 'pending' && draft.pending) retryAudio();
 });
 globalThis.addEventListener('offline', network);
 globalThis.addEventListener('pagehide', () => {
   recorder.close();
   cancelSpeech();
 });
-globalThis.speechSynthesis?.getVoices();
 fetch('/api/desk').then(response => response.json()).then(value => { desk = value; }).catch(() => {});
 navigator.serviceWorker?.register('/sw.js').catch(() => {});
 network();

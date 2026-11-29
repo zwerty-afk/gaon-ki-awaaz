@@ -8,7 +8,7 @@ Run from the repository root with Docker Compose v2.24 or later.
 
     docker compose up --build
 
-Open http://localhost:3000 and allow microphone access. For a Docker-free start with Node.js 22 or later, run npm start. No package install, account, .env file, or secret is required to open the app.
+Open http://localhost:3000 and allow microphone access. Browser microphone permission is separate for localhost and the live address. Use HTTPS if serving the Docker app to another device. Desktop Chrome is the reference browser for microphone testing. To test without granting microphone access, select “Try a practice recording” and answer with audio files. For a Docker-free start with Node.js 22 or later, run npm start. No package install, account, .env file, or secret is required to open the app.
 
 ## Try the voice workflow
 
@@ -22,10 +22,12 @@ An example account is “A bridge collapsed in Rampur this morning. Two children
 
 ## Prototype behavior
 
-- Hindi and Hinglish use [Oriserve Swift](https://huggingface.co/Hirecentive-D3l/Whisper-Hindi2Hinglish-Swift-ONNX), an Apache-2.0 model tuned for noisy Indian speech and code switching. It writes Hindi in Latin script. English and Marathi can use Whisper Base. The recognition runtime and weights download on first use and are cached when browser storage allows. Start online for the first report. A supported browser supplies optional streaming speech recognition. Use that service for live Odia recognition. Browser speech recognition requires connectivity and may send audio to the browser vendor.
+- [Udgam Labs Shruti](https://huggingface.co/udgamlabs/Shruti) uses the Apache-2.0 Cactus browser runtime and weights. Hindi, Hinglish, and English share one speech pack of about 30 MB. Marathi and Odia load their own roughly 30 MB pack. Audio is decoded in this browser. The app downloads and verifies model files on first use.
 - The notebook stores drafts and pending audio in this browser. If processing stops before a turn can be transcribed, reopen the draft and choose Retry saved audio. Local data belongs to the browser profile and can be cleared with site data.
 - The interview asks about the incident, place, time, consequences, and sources. It requests confirmation of place and impact when present and quotes only an attributed source that spoke directly to the reporter. Report labels follow the configured publication language. Evidence and quotations retain their original wording in mixed-language reports.
-- Read-back uses [Ninada](https://huggingface.co/gnumanth/ninada) voices, by Hemanth H M, with weights licensed CC BY 4.0. The browser voice can speak while the local pack is loading or if synthesis fails. Recognition accuracy varies by device, accent, and noise.
+- Read-back uses [Ninada](https://huggingface.co/gnumanth/ninada) neural voices by Hemanth H M (CC BY 4.0 weights). Ninada's compact local voice can play prompts while the neural pack loads. The first model download requires connectivity. Neither voice route uses a browser speech service.
+- The Fact check tab shows the recorded wording and verification status. In review, select Correct on a field and speak its replacement. The revised brief goes back to review.
+- The labeled practice recording is fictional and goes through the same local transcription and interview as an imported file. Practice briefs can be downloaded.
 - The no-key sharing path opens an email or WhatsApp draft. The reporter checks the recipient and sends from that app. A browser may require a tap to open the WhatsApp draft. The notebook never displays those handoffs as delivered.
 - Optional newsroom email sends directly to a single configured editor after approval and confirmation. A provider receipt means the service accepted the email. It does not establish inbox delivery.
 
@@ -46,3 +48,7 @@ Copy .env.example to .env for local development or set the same variables in Ver
 Enter the desk code under Settings for the current session. When hosted extraction is configured and a desk code is entered, the text of the initial account is sent to that selected service. The server accepts only bounded spans already present in the account. Audio stays in the browser on the default recognition path.
 
 For Vercel, deploy this repository at its root with the included configuration. The main screen is served from public and the optional newsroom integration is served at /api/desk.
+
+## Check the interview
+
+Run npm test for the fact extraction, follow-up, verification, and correction checks.

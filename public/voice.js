@@ -3,10 +3,10 @@ const workers = new Map();
 let sequence = 0;
 
 export function model(action, payload = {}, progress = () => {}) {
-  const path = action === 'voice' ? '/narration.js' : '/models.js';
+  const path = action.startsWith('voice') ? '/narration.js' : '/models.js';
   let worker = workers.get(path);
   if (!worker) {
-    worker = new Worker(path, {type: 'module'});
+    worker = new Worker(path, {type: path === '/models.js' ? 'classic' : 'module'});
     workers.set(path, worker);
     worker.onmessage = ({data}) => {
       const request = requests.get(data.id);
@@ -33,7 +33,7 @@ export function model(action, payload = {}, progress = () => {}) {
     const timer = setTimeout(() => {
       requests.delete(id);
       reject(new Error('Speech model timed out.'));
-    }, action === 'voice' ? 60000 : 300000);
+    }, action === 'voice-lite' ? 5500 : action === 'voice' ? 60000 : 150000);
     requests.set(id, {resolve, reject, progress, timer, path});
     worker.postMessage({id, action, ...payload});
   });
@@ -76,26 +76,48 @@ export class Recorder {
   }
 
   async open() {
-    if (this.context && this.context.state !== 'closed') {
+    const track = this.stream?.getAudioTracks()[0];
+    if (this.context && this.context.state !== 'closed' && track?.readyState === 'live') {
       await this.context.resume();
       return;
     }
+    this.close();
     const context = new AudioContext();
     this.context = context;
+    const resume = context.resume();
+    resume.catch(() => {});
     try {
-      await context.resume();
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1}
       });
-      this.stream.getAudioTracks().forEach(track => { track.enabled = false; });
-      await context.audioWorklet.addModule('/audio-worklet.js');
-      this.node = new AudioWorkletNode(context, 'field-audio');
+      if (this.context !== context) {
+        stream.getTracks().forEach(track => track.stop());
+        throw new DOMException('Request canceled', 'AbortError');
+      }
+      this.stream = stream;
+      const activeTrack = stream.getAudioTracks()[0];
+      if (!activeTrack) throw new Error('No audio input was found.');
+      activeTrack.enabled = false;
+      activeTrack.addEventListener('ended', () => {
+        if (this.stream?.getAudioTracks()[0] !== activeTrack) return;
+        this.close();
+        this.callbacks.lost();
+      }, {once: true});
+      await resume;
+      const input = context.createMediaStreamSource(this.stream);
       const silence = context.createGain();
       silence.gain.value = 0;
-      context.createMediaStreamSource(this.stream).connect(this.node).connect(silence).connect(context.destination);
-      this.node.port.onmessage = ({data}) => this.receive(data);
+      try {
+        await context.audioWorklet.addModule('/audio-worklet.js');
+        this.node = new AudioWorkletNode(context, 'field-audio');
+        this.node.port.onmessage = ({data}) => this.receive(data);
+      } catch {
+        this.node = context.createScriptProcessor(4096, 1, 1);
+        this.node.onaudioprocess = event => this.receive(new Float32Array(event.inputBuffer.getChannelData(0)));
+      }
+      input.connect(this.node).connect(silence).connect(context.destination);
     } catch (error) {
-      this.close();
+      if (this.context === context) this.close();
       throw error;
     }
   }
@@ -159,7 +181,11 @@ export class Recorder {
 
   close() {
     this.active = false;
-    this.stream?.getTracks().forEach(track => track.stop());
+    const stream = this.stream;
+    this.stream = null;
+    stream?.getTracks().forEach(track => track.stop());
+    this.node?.disconnect();
+    this.node = null;
     if (this.context && this.context.state !== 'closed') this.context.close().catch(() => {});
     this.context = null;
   }
@@ -181,7 +207,6 @@ export function unlockSpeech() {
 
 export function stopSpeaking() {
   playbackToken++;
-  globalThis.speechSynthesis?.cancel();
   if (playing) {
     try { playing.stop(); } catch {}
   }
@@ -189,21 +214,24 @@ export function stopSpeaking() {
 }
 
 async function narrative(words, language) {
-  if (narrationBusy) return null;
-  narrationBusy = true;
   const fast = readyVoices.has(language);
-  const work = model('voice', {words, language}).then(result => {
-    readyVoices.add(language);
-    return result;
-  }).catch(() => null).finally(() => { narrationBusy = false; });
-  let timer;
-  try {
-    return await Promise.race([work, new Promise(resolve => {
-      timer = setTimeout(resolve, fast ? Math.min(8500, Math.max(3000, words.length * 24)) : 2200);
-    })]);
-  } finally {
-    clearTimeout(timer);
+  if (!narrationBusy) {
+    narrationBusy = true;
+    const work = model('voice', {words, language}).then(result => {
+      readyVoices.add(language);
+      return result;
+    }).catch(() => null).finally(() => { narrationBusy = false; });
+    let timer;
+    try {
+      const result = await Promise.race([work, new Promise(resolve => {
+        timer = setTimeout(resolve, fast ? Math.min(7500, Math.max(2500, words.length * 24)) : 1500);
+      })]);
+      if (result) return result;
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  return model('voice-lite', {words, language}).catch(() => null);
 }
 
 function playNeural({audio, rate}, context) {
@@ -240,51 +268,16 @@ function playNeural({audio, rate}, context) {
 
 export async function speak(words, locale, recorderContext, onPlayback = () => {}) {
   const token = ++playbackToken;
-  const engine = globalThis.speechSynthesis;
-  const lang = locale.split('-')[0];
+  const language = locale.split('-')[0];
   const context = recorderContext?.state === 'running' ? recorderContext : playbackContext;
-  if (context?.state === 'running') {
-    const spoken = await narrative(words, lang);
-    if (token !== playbackToken) return;
-    if (spoken) {
-      try {
-        onPlayback('neural');
-        await playNeural(spoken, context);
-        return;
-      } catch {
-        if (token !== playbackToken) return;
-      }
-    }
+  if (context?.state !== 'running') return false;
+  const spoken = await narrative(words, language);
+  if (token !== playbackToken || !spoken) return false;
+  try {
+    onPlayback(spoken.compact ? 'compact' : 'neural');
+    await playNeural(spoken, context);
+    return token === playbackToken;
+  } catch {
+    return false;
   }
-  if (!engine || token !== playbackToken) return;
-  const voices = engine.getVoices();
-  const matchingVoice = voices.find(item => item.localService && item.lang.toLowerCase() === locale.toLowerCase()) ||
-    voices.find(item => item.localService && item.lang.toLowerCase().split('-')[0] === lang);
-  await new Promise(resolve => {
-    const utterance = new SpeechSynthesisUtterance(words);
-    utterance.lang = locale;
-    if (matchingVoice) utterance.voice = matchingVoice;
-    utterance.rate = 0.93;
-    const done = () => {
-      clearTimeout(timer);
-      if (finishSpeech === done) finishSpeech = undefined;
-      resolve();
-    };
-    let timer = setTimeout(() => {
-      engine.cancel();
-      done();
-    }, 2600);
-    utterance.onstart = () => {
-      onPlayback('browser');
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        engine.cancel();
-        done();
-      }, Math.min(90000, Math.max(4500, words.length * 110)));
-    };
-    finishSpeech = done;
-    utterance.onend = done;
-    utterance.onerror = done;
-    try { engine.speak(utterance); } catch { done(); }
-  });
 }
