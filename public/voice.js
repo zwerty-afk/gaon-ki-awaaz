@@ -29,7 +29,7 @@ export function model(action, payload = {}, progress = () => {}) {
     const timer = setTimeout(() => {
       requests.delete(id);
       reject(new Error('Speech model timed out.'));
-    }, 150000);
+    }, 300000);
     requests.set(id, {resolve, reject, progress, timer});
     worker.postMessage({id, action, ...payload});
   });
@@ -213,7 +213,11 @@ export async function speak(words, locale, audioContext, progress) {
       finishSpeech = undefined;
       resolve();
     };
-    const timer = setTimeout(done, Math.min(90000, Math.max(12000, words.length * 160)));
+    let timer = setTimeout(done, 5500);
+    utterance.onstart = () => {
+      clearTimeout(timer);
+      timer = setTimeout(done, Math.min(90000, Math.max(7000, words.length * 115)));
+    };
     finishSpeech = done;
     utterance.onend = done;
     utterance.onerror = done;

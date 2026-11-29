@@ -36,6 +36,15 @@ let prefs = {
   publication: readPref('field-publication', 'auto'), whatsapp: readPref('field-whatsapp'), email: readPref('field-email')
 };
 
+const progressSteps = Array.from(document.querySelectorAll('#report-steps li'));
+const phaseStep = {interview: 1, review: 2, correction: 2, approved: 3, confirm: 3};
+const shortcutCopy = {
+  en: '“Pause” · “Read again” · “Save”',
+  hi: '“रुको” · “दोबारा सुनाओ” · “सेव करो”',
+  mr: '“थांबा” · “पुन्हा वाचा” · “जतन करा”',
+  or: '“ଅପେକ୍ଷା କରନ୍ତୁ” · “ପୁଣି ପଢ଼ନ୍ତୁ” · “ସେଭ୍ କରନ୍ତୁ”'
+};
+
 const status = {
   idle: ['Ready', 'Tap to start reporting'], opening: ['Getting ready', 'Opening microphone'],
   listening: ['Listening', 'Speak now'], thinking: ['Understanding', 'Working on your recording'],
@@ -108,7 +117,7 @@ function renderTranscript() {
   }
   if (interim) {
     const row = element('div', '', 'turn interim');
-    row.append(element('small', 'Listening across the current answer'), element('p', interim));
+    row.append(element('small', 'Live caption'), element('p', interim));
     container.append(row);
   }
   container.scrollTop = container.scrollHeight;
@@ -157,6 +166,13 @@ function renderReport() {
 
 function render() {
   const [label, heading] = status[mode] || status.idle;
+  const step = phaseStep[draft.phase] || 0;
+  for (const [position, item] of progressSteps.entries()) {
+    if (position === step) item.setAttribute('aria-current', 'step');
+    else item.removeAttribute('aria-current');
+    item.dataset.done = String(position < step);
+  }
+  $('commands').textContent = shortcutCopy[draft.phase === 'idle' ? 'en' : draft.language] || shortcutCopy.en;
   $('state').textContent = label;
   $('state').classList.toggle('live', ['listening', 'thinking'].includes(mode));
   $('prompt-title').textContent = heading;
@@ -170,7 +186,7 @@ function render() {
   $('stop').hidden = !recording;
   $('pause').hidden = !recording;
   $('retry').hidden = mode !== 'pending';
-  $('audio-file').disabled = ['opening', 'thinking', 'generating', 'sending', 'pending', 'reading', 'speaking', 'listening'].includes(mode);
+  $('audio-file').disabled = ['opening', 'thinking', 'generating', 'sending', 'pending', 'listening'].includes(mode);
   $('audio-file').closest('label').hidden = $('audio-file').disabled;
   $('warning').textContent = warning;
   $('warning').hidden = !warning;
@@ -585,7 +601,11 @@ async function importAudio(event) {
   const file = event.target.files[0];
   event.target.value = '';
   if (!file || mode === 'pending') return;
-  if (file.size > 24 * 1024 * 1024) return warn('Choose an audio file smaller than 24 MB.');
+  cancelSpeech();
+  if (file.size > 24 * 1024 * 1024) {
+    state(idleMode(), promptForPhase());
+    return warn('Choose an audio file smaller than 24 MB.');
+  }
   handsFree = false;
   warning = '';
   state('thinking', 'Opening the recording.');
@@ -673,6 +693,7 @@ async function send() {
   }
   const finish = say(message, 'approved', false);
   link.click();
+  if (tab === 'report') $('report').append(link);
   await finish;
   if (tab === 'report') $('report').append(link);
 }
@@ -829,7 +850,12 @@ $('language').addEventListener('change', event => {
   prefs.language = event.target.value;
   savePref('field-language', prefs.language);
   if (['idle', 'account'].includes(draft.phase)) draft.language = prefs.language === 'auto' ? 'hi' : prefs.language;
-  if (prefs.language === 'or' && !Recognition) warn('Odia live speech needs a browser with speech recognition, such as Chrome.');
+  if (prefs.language === 'or') {
+    warn(Recognition ? 'Odia live recognition uses your browser speech service, which may process audio online.' :
+      'Odia live speech needs a browser with speech recognition, such as Chrome.');
+  } else if (mode === 'idle') {
+    warn('');
+  }
 });
 globalThis.addEventListener('online', () => {
   network();

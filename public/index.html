@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#142f26">
+  <meta name="theme-color" content="#162b25">
   <meta name="description" content="A voice-first field notebook for local reporting.">
   <title>Gaon ki Awaaz · Field Desk</title>
   <link rel="stylesheet" href="/field.css">
@@ -34,9 +34,8 @@
       <section id="workspace" class="content">
         <div class="intro">
           <div>
-            <div class="eyebrow"><span></span> FIELD REPORTER</div>
-            <h1>Every village<br class="mobile-break"> has a voice.</h1>
-            <p>Record what you saw, answer a few questions, and hear your story back before it leaves your hands.</p>
+            <h1>Voice reporter<span>.</span></h1>
+            <p>Speak in your own words. Check the story before you share it.</p>
           </div>
           <label class="language">Spoken language
             <select id="language" aria-label="Spoken language">
@@ -48,10 +47,16 @@
             </select>
           </label>
         </div>
+        <ol id="report-steps" class="report-steps" aria-label="Reporting progress">
+          <li data-step="0"><span aria-hidden="true">01</span> Record</li>
+          <li data-step="1"><span aria-hidden="true">02</span> Clarify</li>
+          <li data-step="2"><span aria-hidden="true">03</span> Verify</li>
+          <li data-step="3"><span aria-hidden="true">04</span> Share</li>
+        </ol>
         <div class="desk-grid">
           <section class="panel voice-panel" aria-labelledby="voice-title">
             <header class="panel-header">
-              <div class="panel-heading"><span class="square-icon" aria-hidden="true">◉</span><h2 id="voice-title">Voice recorder</h2></div>
+              <div class="panel-heading"><span class="square-icon mic-icon" aria-hidden="true"></span><h2 id="voice-title">Voice recorder</h2></div>
               <span class="state" id="state">Ready</span>
             </header>
             <div class="record-area">
@@ -65,16 +70,16 @@
                 <button id="retry" class="text-button" hidden>Retry saved audio</button>
                 <label class="import-button"><input type="file" id="audio-file" accept="audio/*"><span>Use an audio recording</span></label>
               </div>
-              <p id="warning" class="warning" role="status" hidden></p>
+              <div id="warning" class="warning" role="status" hidden></div>
             </div>
             <div class="command-strip">
               <span>VOICE SHORTCUTS</span>
-              <span class="chip">“Pause”</span><span class="chip">“Read again”</span><span class="chip">“Save”</span>
+              <span id="commands">“Pause” · “Read again” · “Save”</span>
             </div>
           </section>
           <section class="panel journal" aria-labelledby="journal-title">
             <header class="panel-header">
-              <div class="panel-heading"><span class="square-icon gold" aria-hidden="true">▤</span><h2 id="journal-title">Report notebook</h2></div>
+              <div class="panel-heading"><span class="square-icon paper-icon" aria-hidden="true"></span><h2 id="journal-title">Report notebook</h2></div>
               <button id="new-report" class="text-button" hidden>New report</button>
             </header>
             <div class="tabs" aria-label="Notebook views">
@@ -86,10 +91,10 @@
             <div class="local-footer"><span aria-hidden="true">◇</span> Drafts are saved in this browser</div>
           </section>
         </div>
-        <footer class="page-footer"><span>GAON KI AWAAZ</span><span>Built for local reporting</span></footer>
+
       </section>
       <section id="drafts-view" class="content" hidden>
-        <div class="intro"><div><div class="eyebrow"><span></span> FIELD NOTEBOOK</div><h1>My drafts</h1><p>Pick up a report where you left off.</p></div></div>
+        <div class="intro"><div><h1>My drafts<span>.</span></h1><p>Pick up a report where you left off.</p></div></div>
         <div id="draft-list" class="draft-list"></div>
       </section>
     </main>
