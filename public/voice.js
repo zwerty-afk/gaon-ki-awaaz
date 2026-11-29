@@ -3,7 +3,14 @@ const workers = new Map();
 let sequence = 0;
 
 export function model(action, payload = {}, progress = () => {}) {
-  const path = action.startsWith('voice') ? '/narration.js' : '/models.js';
+  if (payload.language === 'hi-precise' && (action === 'warm' || action === 'transcribe')) {
+    return runWorker('/hindi-model.js', action, payload, progress).catch(() =>
+      runWorker('/models.js', action, {...payload, language: 'hi'}, progress));
+  }
+  return runWorker(action.startsWith('voice') ? '/narration.js' : '/models.js', action, payload, progress);
+}
+
+function runWorker(path, action, payload, progress) {
   let worker = workers.get(path);
   if (!worker) {
     worker = new Worker(path, {type: path === '/models.js' ? 'classic' : 'module'});
@@ -343,13 +350,14 @@ function playMedia(spoken, onPlayback, clip) {
       onPlayback(clip || !spoken.compact ? 'neural' : 'compact');
     };
     const ended = () => finish(true);
-    const failed = () => finish(false, true);
+    const failed = () => finish(false);
+    const blocked = () => finish(false, true);
     finishSpeech = finish;
     element.addEventListener('playing', started, {once: true});
     element.addEventListener('ended', ended, {once: true});
     element.addEventListener('error', failed, {once: true});
-    timer = setTimeout(failed, 4000);
-    element.play().catch(failed);
+    timer = setTimeout(blocked, 4000);
+    element.play().catch(error => error.name === 'NotAllowedError' ? blocked() : failed());
   });
 }
 

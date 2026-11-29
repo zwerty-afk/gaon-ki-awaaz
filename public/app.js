@@ -31,7 +31,7 @@ let voicePaused = false;
 let micRequest = 0;
 let desk = {email: false, extraction: false};
 let prefs = {
-  language: readPref('field-language', 'hi'), quality: readPref('field-quality', 'studio'),
+  language: readPref('field-language', 'hi-precise'), quality: readPref('field-quality', 'studio'),
   publication: readPref('field-publication', 'auto'), whatsapp: readPref('field-whatsapp'), email: readPref('field-email')
 };
 
@@ -586,8 +586,12 @@ const recorder = new Recorder({
   }
 });
 
+function promptLanguage() {
+  return ['auto', 'hi-precise'].includes(prefs.language) ? 'hi' : prefs.language;
+}
+
 function languageForAudio() {
-  if (draft.practice) return 'hi';
+  if (draft.practice) return 'hi-precise';
   return prefs.language === 'auto' ? (['idle','account'].includes(draft.phase) ? '' : draft.language) : prefs.language;
 }
 
@@ -643,7 +647,7 @@ async function mic() {
   }
   if (draft.phase === 'idle') {
     draft.phase = 'account';
-    draft.language = prefs.language === 'auto' ? 'hi' : prefs.language;
+    draft.language = promptLanguage();
     const intro = text(draft.language, 'intro');
     addTurn('desk', intro);
     return say(intro, 'clarifying', true);
@@ -687,6 +691,7 @@ async function processAudio(record) {
       audio: record.samples, language: record.language, keywords: speechHints()
     }, downloadProgress);
     warm = true;
+    $('network').textContent = result.engine === 'indic-lekhan' ? 'Hindi accuracy · on device' : 'On-device workspace';
   } catch {
     handsFree = false;
     recorder.close();
@@ -733,7 +738,7 @@ async function importAudio(event) {
     if (audio.length > 16000 * 120) throw new Error('Use a recording of two minutes or less.');
     if (draft.phase === 'idle') {
       draft.phase = 'account';
-      draft.language = prefs.language === 'auto' ? 'hi' : prefs.language;
+      draft.language = promptLanguage();
     }
     await processAudio({id: crypto.randomUUID(), draftId: draft.id, samples: audio, language: languageForAudio(), time: Date.now()});
   } catch (error) {
@@ -755,7 +760,7 @@ async function startPractice() {
     const response = await fetch('/practice.m4a');
     if (!response.ok) throw new Error('Practice recording unavailable.');
     const samples = await fromFile(await response.blob());
-    await processAudio({id: crypto.randomUUID(), draftId: draft.id, samples, language: 'hi', time: Date.now()});
+    await processAudio({id: crypto.randomUUID(), draftId: draft.id, samples, language: 'hi-precise', time: Date.now()});
   } catch {
     draft = newDraft();
     state('idle', '');
@@ -1023,7 +1028,7 @@ $('language').value = prefs.language;
 $('language').addEventListener('change', event => {
   prefs.language = event.target.value;
   savePref('field-language', prefs.language);
-  if (['idle', 'account'].includes(draft.phase)) draft.language = prefs.language === 'auto' ? 'hi' : prefs.language;
+  if (['idle', 'account'].includes(draft.phase)) draft.language = promptLanguage();
   warm = false;
   if (mode === 'idle') warn('');
 });

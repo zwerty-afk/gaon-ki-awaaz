@@ -12,7 +12,7 @@ Open http://localhost:3000 and allow microphone access. Browser microphone permi
 
 ## Try the voice workflow
 
-1. Open the app in a current desktop Chrome browser. Hindi & Hinglish is the default. You can select another spoken language or choose Auto-detect.
+1. Open the app in a current desktop Chrome browser. Hindi accuracy is the default. Select Hindi & Hinglish for code-switched speech or choose another language.
 2. Tap the large microphone, wait for the greeting to finish, and tell the story. Pause for about five seconds to finish the initial account, or tap the microphone again.
 3. Answer each follow-up. Say “skip” or use the answer buttons if you cannot confirm a detail. After two unclear replies the interview moves on and leaves that detail unconfirmed. You can also import a short recording for each turn.
 4. Listen to the brief. Say a correction such as “Not two, three children were injured.” Listen again and say “correct.”
@@ -22,6 +22,7 @@ An example account is “A bridge collapsed in Rampur this morning. Two children
 
 ## Prototype behavior
 
+- The Hindi accuracy option runs [Indic Lekhan](https://huggingface.co/Henil1/indic-lekhan), a CC BY 4.0 Hindi Zipformer with approximately 28.5 MB of weights and a 13.8 MB browser runtime. Model and data attribution are listed in its model card. If the precision pack cannot load, the app uses the local Akshar model.
 - [AksharSTT v4](https://huggingface.co/byteknotlabs/AksharSTT-V4) handles Hindi, Hinglish, and English in one 29.5 MB Apache-2.0 pack. Marathi and Odia use separate [Shruti](https://huggingface.co/udgamlabs/Shruti) packs. Each runs in the Cactus browser runtime. The browser downloads and verifies the selected pack on first use.
 - The notebook stores drafts and pending audio in this browser. If processing stops before a turn can be transcribed, reopen the draft and choose Retry saved audio. Local data belongs to the browser profile and can be cleared with site data.
 - The interview asks about the incident, place, time, consequences, and sources. It requests confirmation of place and impact when present and quotes only an attributed source that spoke directly to the reporter. Report labels follow the configured publication language. Evidence and quotations retain their original wording in mixed-language reports.
