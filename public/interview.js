@@ -155,23 +155,44 @@ const commands = {
   send: /^(?:send(?: it| report)?|bhej do|भेज दो|पाठवा|ପଠାନ୍ତୁ)$/iu
 };
 
-const impacts = /(?:injur|hurt|killed|affected|hospital|wound|dead|ghayal|ghayel|zakhmi|bachche|घायल|ज़ख्मी|जख्मी|जखमी|मौत|मृत|प्रभावित|आहत|आहात|बाधित|आहत|आहेत|ଦେହାନ୍ତ|ଆହତ|ମୃତ|ପ୍ରଭାବିତ)/iu;
-const events = /(?:collapse|broke|broken|flood|caught fire|accident|fell|closed|blocked|damaged|opened|protest|broke down|toot|tut gaya|gir gaya|टूट|गिर|गया|गई|लगी|बाढ़|ठप्प|बंद|कोसळ|घडल|लागल|पुर|अपघात|ଭାଙ୍ଗି|ବନ୍ୟା|ଦୁର୍ଘଟଣା|ନିଆଁ|ବନ୍ଦ)/iu;
+const impacts = /(?:injur|hurt|killed|affected|hospital|wound|dead|ghaa?yal|ghayel|zakhmi|bachche|घायल|ज़ख्मी|जख्मी|जखमी|मौत|मृत|प्रभावित|आहत|आहात|बाधित|आहत|आहेत|ଦେହାନ୍ତ|ଆହତ|ମୃତ|ପ୍ରଭାବିତ)/iu;
+const events = /(?:collapse|broke|broken|flood|caught fire|accident|fell|closed|blocked|damaged|opened|protest|broke down|toot|tut(?:a| gaya)?|gir gaya|dhah gaya|(?:dood|tood|tut|thood)\s+(?:gaya|gayi)|टूट|गिर|गया|गई|लगी|बाढ़|ठप्प|बंद|कोसळ|घडल|लागल|पुर|अपघात|ଭାଙ୍ଗି|ବନ୍ୟା|ଦୁର୍ଘଟଣା|ନିଆଁ|ବନ୍ଦ)/iu;
 const locations = [
   /(?:\b(?:in|at|near)\s+)([\p{L}\p{M}][\p{L}\p{M} -]{1,52}?)(?=\s+(?:at|today|yesterday|this|around|near|on|and|was|the|a)\b|[,.!?;।]|$)/iu,
-  /([\p{L}\p{M}][\p{L}\p{M}-]{1,35})\s+(?:gaon(?:\s+(?:mein|me|mai))?|village|गांव(?:\s+में)?|गाँव(?:\s+में)?|गाव(?:ात|ामध्ये)?|ଗାଁ(?:ରେ)?)(?=\s|$|[,.।])/iu
+  /([\p{L}\p{M}][\p{L}\p{M}-]{1,35})\s+(?:(?:gaon|gaaon|gaav|gaw?n|gaa?nv)(?:\s+(?:mein|me|mai))?|village|गांव(?:\s+में)?|गाँव(?:\s+में)?|गाव(?:ात|ामध्ये)?|ଗାଁ(?:ରେ)?)(?=\s|$|[,.।])/iu
 ];
 const clocks = [
   /(?:around\s+|about\s+|at\s+)?(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)|\d{1,2}:\d{2}|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:o.clock|a\.?m\.?|p\.?m\.?))/iu,
-  /(?:(?:आज\s+सुबह|सुबह|शाम|रात|आज|दोपहर|आज सकाळी|सकाळी|संध्याकाळी|aaj subah|subah|shaam|raat|आजि|ଆଜି ସକାଳେ|ସକାଳେ|ସନ୍ଧ୍ୟାରେ)\s+)?(?:करीब|लगभग|सुमारे|lagbhag|karib|ପ୍ରାୟ)?\s*(?:[\d०-९୦-୯]{1,2}(?::[\d०-९୦-୯]{2})?|एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|ग्यारह|बारह|दोन|सहा|नऊ|दहा|aath|saat|nau|das|आठ|ଆଠ)\s*(?:बजे|वाजता|baje|ଟା)/iu,
+  /(?:(?:आज\s+सुबह|सुबह|शाम|रात|आज|दोपहर|आज सकाळी|सकाळी|संध्याकाळी|aaj subah|subah|shaam|raat|आजि|ଆଜି ସକାଳେ|ସକାଳେ|ସନ୍ଧ୍ୟାରେ)\s+)?(?:करीब|लगभग|सुमारे|lagbhag|karib|ପ୍ରାୟ)?\s*(?:[\d०-९୦-୯]{1,2}(?::[\d०-९୦-୯]{2})?|एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|ग्यारह|बारह|दोन|सहा|नऊ|दहा|ek|do|teen|tin|char|chaar|paanch|panch|chhe|aath|saat|nau|das|आठ|ଆଠ)\s*(?:बजे|वाजता|baje|ଟା)/iu,
   /\b(?:today|yesterday|last night|this morning|this afternoon)\b|आज(?:\s+(?:सुबह|शाम|सकाळी))?|कल(?:\s+(?:सुबह|शाम))?|काल|ଆଜି(?: ସକାଳେ)?|ଗତକାଲି|\baaj(?: subah| shaam)?\b/iu
 ];
-const sources = /\b(?:sarpanch|village head|police officer|police|teacher|doctor|resident|witness|ward member|fire officer)\b|सरपंच|ग्राम प्रधान|प्रधान|पुलिस|पोलीस|शिक्षक|डॉक्टर|ପୋଲିସ|ସରପଞ୍ଚ|ଶିକ୍ଷକ/iu;
-const sourceSpeech = /(?:told|said|according to|bol raha|keh raha|कहा|बताया|बोल रहा|म्हणाले|सांगितले|କହିଲେ|କହିଛନ୍ତି)/iu;
+const sources = /\b(?:sarpan(?:ch|th)|village head|police officer|police|teacher|doctor|resident|witness|ward member|fire officer)\b|सरपंच|ग्राम प्रधान|प्रधान|पुलिस|पोलीस|शिक्षक|डॉक्टर|ପୋଲିସ|ସରପଞ୍ଚ|ଶିକ୍ଷକ/iu;
+const sourceSpeech = /(?:told|said|according to|bol raha|keh raha|ne kaha|bataya|कहा|बताया|बोल रहा|म्हणाले|सांगितले|କହିଲେ|କହିଛନ୍ତି)/iu;
 
 export function command(value) {
-  const clean = value.trim().replace(/[\s.!?।,]+$/u, '').replace(/[,،]+\s*/gu, ' ').replace(/\s+/g, ' ').toLowerCase();
+  const clean = spokenWords(value);
   return Object.entries(commands).find(([, pattern]) => pattern.test(clean))?.[0] || '';
+}
+
+function spokenWords(value) {
+  return value.normalize('NFC').trim().toLowerCase().replace(/[.!?।,،…]+/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export function answerIntent(value) {
+  const exact = command(value);
+  if (exact) return exact;
+  const words = spokenWords(value);
+  if (/^(?:(?:mujhe |mereko |humko )?(?:nahi?n?|nahin) (?:maloom|maalum|pata)|(?:mujhe |mereko )?(?:pata|maloom|maalum) nah[iy]n?|(?:मुझे |हमको )?(?:नहीं पता|पता नहीं|मालूम नहीं|नहीं मालूम)|(?:pata nahi|next question|agla (?:sawaal|sawal)) (?:ji|sir|please|kar do)|agla (?:sawaal|sawal)(?: poochho| puchho)?|अगला सवाल (?:पूछो|पूछिए))$/iu.test(words)) return 'skip';
+  const positive = /^(?:yes(?: i did| i saw it| i saw it myself| they did| that.s right)?|yeah i did|(?:haan?|han|ha)(?:ji| ji)?(?: (?:bilkul|sahi hai|mainn?e (?:khud )?(?:dekha|dekha tha|suna)(?: hai)?|mainn?e dekha tha|unhone (?:mujhse )?baat ki))?|(?:हाँ|हां|हा)(?:जी| जी)?(?: (?:बिल्कुल|सही है|मैंने (?:खुद |स्वयं )?(?:देखा|देखा था|सुना)(?: है)?|उन्होंने (?:मुझसे )?बात की))?|(?:जी )?(?:बिल्कुल|सही है|हाँ)|जी हां|बिलकुल सही|हो मी पाहिलं|होय मी पाहिलं|ହଁ ମୁଁ ଦେଖିଲି)$/iu;
+  const negative = /^(?:no(?: i (?:did not|didn.t)(?: see (?:it|that))?| they (?:did not|didn.t))?|(?:nahi?n?|nahin)(?:ji| ji)?(?: (?:mainn?e )?(?:khud )?(?:nahi[n]? )?(?:dekha|suna)(?: tha)?)?|mainn?e (?:khud )?(?:nahi[n]? dekha|dekha nahi[n]?)|(?:नहीं|नही)(?:जी| जी)?(?: मैंने (?:खुद )?(?:नहीं )?(?:देखा|सुना)(?: था)?)?|मैंने (?:खुद )?(?:नहीं देखा|देखा नहीं)|नाही मी पाहिलं नाही|ନା ମୁଁ ଦେଖିନି)$/iu;
+  if (positive.test(words)) return 'yes';
+  if (negative.test(words)) return 'no';
+  return '';
+}
+
+export function answerChoices(draft, question) {
+  if (draft.phase !== 'interview' || !question) return [];
+  return ['witness', 'impactWitness', 'direct', 'checkPlace', 'checkImpact'].includes(question.key) ? ['yes', 'no', 'skip'] : ['skip'];
 }
 
 export function languageOf(value, hint = '', fallback = 'hi') {
@@ -189,7 +210,8 @@ const firstMatch = (value, patterns) => patterns.map(pattern => value.match(patt
 
 export function extract(account) {
   const clean = account.replace(/^(?:(?:um+|uh+|erm|well|मतलब|अं|umm|म्हणजे)\s*[,।]?\s+)+/iu, '').replace(/\b(\w+)(?:\s+\1\b)+/giu, '$1');
-  const clauses = split(clean).flatMap(part => part.split(/\s+(?:and|और|आणि|ଏବଂ)\s+(?=.{0,55}(?:injur|hurt|घायल|जखमी|ଆହତ))/iu));
+  const separated = clean.replace(/\s+(?=(?:sarpan(?:ch|th)\s+ne\b|सरपंच\s+ने|police\s+(?:said|told)\b))/giu, ', ');
+  const clauses = split(separated).flatMap(part => part.split(/\s+(?:and|और|आणि|ଏବଂ)\s+(?=.{0,55}(?:injur|hurt|घायल|जखमी|ଆହତ))/iu));
   const event = clauses.find(part => events.test(part) && !(sources.test(part) && sourceSpeech.test(part)));
   const impact = clauses.find(part => impacts.test(part) && part !== event);
   const sourcePart = clauses.find(part => sources.test(part) && sourceSpeech.test(part));
@@ -229,7 +251,7 @@ export function nextQuestion(draft) {
 }
 
 export function recordAnswer(draft, question, value) {
-  const intent = command(value);
+  const intent = answerIntent(value);
   const {key, field} = question;
   const binary = ['witness', 'impactWitness', 'direct'].includes(key);
   const check = key.startsWith('check');
@@ -238,10 +260,11 @@ export function recordAnswer(draft, question, value) {
     if (!['yes', 'no', 'skip'].includes(intent)) draft.facts[field] = trim(value);
     if (['no', 'skip'].includes(intent)) delete draft.facts[field];
     if (draft.facts[field]) draft.verified[field] = true;
-    if (key === 'checkPlace' && !draft.facts.place) draft.asked = draft.asked.filter(item => item !== 'place');
-    if (key === 'checkImpact' && !draft.facts.impact) draft.asked = draft.asked.filter(item => item !== 'impact');
+    if (intent === 'skip' && !draft.asked.includes(field)) draft.asked.push(field);
+    if (intent === 'no') draft.asked = draft.asked.filter(item => item !== field);
   } else if (binary) {
-    draft.facts[key] = intent === 'yes';
+    if (intent === 'skip') delete draft.facts[key];
+    else draft.facts[key] = intent === 'yes';
   } else if (!['skip', 'no', 'yes'].includes(intent)) {
     draft.facts[key] = trim(value);
     if (['place', 'impact'].includes(key)) draft.verified[key] = true;

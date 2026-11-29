@@ -1,12 +1,12 @@
-const cacheName = 'gaon-notebook-v2';
-const files = ['/', '/app.js', '/field.css', '/interview.js', '/voice.js', '/models.js', '/storage.js', '/audio-worklet.js'];
+const cacheName = 'gaon-notebook-v3';
+const files = ['/', '/app.js', '/field.css', '/interview.js', '/voice.js', '/models.js', '/narration.js', '/storage.js', '/audio-worklet.js'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== cacheName).map(key => caches.delete(key)))).then(() => self.clients.claim()));
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('gaon-notebook-') && key !== cacheName).map(key => caches.delete(key)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', event => {

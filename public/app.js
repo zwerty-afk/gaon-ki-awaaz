@@ -1,6 +1,6 @@
-import {newDraft, nextQuestion, recordAnswer, extract, correct, buildReport, reportText, text, command, locales, languageOf} from './interview.js';
+import {newDraft, nextQuestion, recordAnswer, extract, correct, buildReport, reportText, text, command, answerIntent, answerChoices, locales, languageOf} from './interview.js';
 import {listDrafts, putDraft, putAudio, getAudio, removeAudio} from './storage.js';
-import {Recorder, model, fromFile, speak, stopSpeaking} from './voice.js';
+import {Recorder, model, fromFile, speak, stopSpeaking, unlockSpeech} from './voice.js';
 
 const $ = id => document.getElementById(id);
 const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
@@ -16,6 +16,7 @@ let mode = 'idle';
 let prompt = '';
 let tab = 'transcript';
 let question;
+let unclear = {key: '', count: 0};
 let handsFree = false;
 let speechToken = 0;
 let activeNative;
@@ -32,7 +33,7 @@ let deskCode = '';
 let voicePaused = false;
 let desk = {email: false, extraction: false};
 let prefs = {
-  language: readPref('field-language', 'auto'), engine: readPref('field-engine', 'local'),
+  language: readPref('field-language', 'hi'), engine: readPref('field-engine', 'local'),
   publication: readPref('field-publication', 'auto'), whatsapp: readPref('field-whatsapp'), email: readPref('field-email')
 };
 
@@ -43,6 +44,19 @@ const shortcutCopy = {
   hi: '“रुको” · “दोबारा सुनाओ” · “सेव करो”',
   mr: '“थांबा” · “पुन्हा वाचा” · “जतन करा”',
   or: '“ଅପେକ୍ଷା କରନ୍ତୁ” · “ପୁଣି ପଢ଼ନ୍ତୁ” · “ସେଭ୍ କରନ୍ତୁ”'
+};
+
+const quickLabels = {
+  en: {yes: 'Yes', no: 'No', skip: 'Skip'},
+  hi: {yes: 'हाँ', no: 'नहीं', skip: 'अगला सवाल'},
+  mr: {yes: 'हो', no: 'नाही', skip: 'पुढचा प्रश्न'},
+  or: {yes: 'ହଁ', no: 'ନା', skip: 'ପରବର୍ତ୍ତୀ ପ୍ରଶ୍ନ'}
+};
+const unclearNotice = {
+  en: 'That answer was unclear, so the detail was left unconfirmed.',
+  hi: 'जवाब साफ़ नहीं था, इसलिए इस जानकारी की पुष्टि नहीं की गई।',
+  mr: 'उत्तर स्पष्ट नव्हते. या तपशिलाची पुष्टी झाली नाही.',
+  or: 'ଉତ୍ତର ସ୍ପଷ୍ଟ ନଥିଲା। ଏହି ତଥ୍ୟର ପୁଷ୍ଟି ହୋଇନାହିଁ।'
 };
 
 const status = {
@@ -190,6 +204,15 @@ function render() {
   $('audio-file').closest('label').hidden = $('audio-file').disabled;
   $('warning').textContent = warning;
   $('warning').hidden = !warning;
+  const quick = $('quick-answers');
+  const choices = ['listening', 'speaking', 'paused', 'clarifying'].includes(mode) ? answerChoices(draft, question || nextQuestion(draft)) : [];
+  const choiceKey = draft.id + ':' + (question?.key || '') + ':' + choices.join(',');
+  if (quick.dataset.choices !== choiceKey) {
+    quick.dataset.choices = choiceKey;
+    const labels = quickLabels[draft.language] || quickLabels.en;
+    quick.replaceChildren(...choices.map(intent => action(labels[intent], () => chooseAnswer(intent), true)));
+    quick.hidden = !choices.length;
+  }
   $('new-report').hidden = draft.phase === 'idle';
   $('tab-transcript').setAttribute('aria-pressed', String(tab === 'transcript'));
   $('tab-report').setAttribute('aria-pressed', String(tab === 'report'));
@@ -213,10 +236,16 @@ function cancelSpeech() {
   stopSpeaking();
 }
 
+function speakHere(words, language) {
+  return speak(words, locales[language], recorder.context, source => {
+    $('state').textContent = source === 'neural' ? 'Speaking · on-device voice' : 'Speaking · browser voice';
+  });
+}
+
 async function say(words, next = 'clarifying', listen = handsFree) {
   const token = ++speechToken;
   state('speaking', words);
-  await speak(words, locales[draft.language], recorder.context, downloadProgress);
+  await speakHere(words, draft.language);
   if (token !== speechToken) return;
   state(next, words);
   if (listen && handsFree) listenNow();
@@ -224,6 +253,7 @@ async function say(words, next = 'clarifying', listen = handsFree) {
 
 async function ask(next = true) {
   question = nextQuestion(draft);
+  if (question?.key !== unclear.key) unclear = {key: question?.key || '', count: 0};
   if (!question) {
     if (!draft.facts.event) {
       draft.phase = 'account';
@@ -246,9 +276,9 @@ async function readReport(listen = handsFree) {
   if (!draft.report) return;
   const token = ++speechToken;
   state('reading', text(draft.language, 'ready'));
-  await speak(text(draft.language, 'ready'), locales[draft.language], recorder.context, downloadProgress);
+  await speakHere(text(draft.language, 'ready'), draft.language);
   if (token !== speechToken) return;
-  await speak(reportText(draft.report), locales[publication()], recorder.context, downloadProgress);
+  await speakHere(reportText(draft.report), publication());
   if (token !== speechToken) return;
   const approved = draft.approved;
   draft.phase = approved ? 'approved' : 'review';
@@ -278,7 +308,7 @@ async function deskCall(payload) {
 
 async function interpret(words, hint) {
   const answer = words.trim();
-  const intent = command(answer);
+  const intent = ['interview', 'review', 'confirm'].includes(draft.phase) ? answerIntent(answer) : command(answer);
   if (!answer || /^\s*(?:\[.*\]|\(.*\)|[.?!।…♪]+)\s*$/u.test(answer)) return retryPrompt();
   if (draft.phase === 'account' && (prefs.language === 'auto' || prefs.language === 'or')) {
     draft.language = prefs.language === 'or' ? 'or' : languageOf(answer, hint, draft.language);
@@ -336,9 +366,8 @@ async function interpret(words, hint) {
   if (draft.phase === 'interview') {
     question ??= nextQuestion(draft);
     if (!question) return generate();
-    if (!recordAnswer(draft, question, intent === 'done' ? 'skip' : answer)) {
-      return say(text(draft.language, 'yesNo') + ' ' + question.prompt, 'clarifying');
-    }
+    if (!recordAnswer(draft, question, intent === 'done' ? 'skip' : answer)) return unclearAnswer(answer);
+    warning = '';
     addTurn('reporter', answer);
     return ask();
   }
@@ -356,6 +385,43 @@ async function interpret(words, hint) {
     }
     if (draft.phase === 'approved') return say(text(draft.language, 'approved'), 'approved');
     return say(text(draft.language, 'correction'), 'correcting');
+  }
+}
+
+async function unclearAnswer(answer = '') {
+  question ||= nextQuestion(draft);
+  if (!question || draft.phase !== 'interview') return say(text(draft.language, 'retry') + ' ' + promptForPhase(), idleMode());
+  if (answer) addTurn('reporter', answer);
+  if (unclear.key !== question.key) unclear = {key: question.key, count: 0};
+  unclear.count++;
+  if (unclear.count >= 2 && question.key !== 'event') {
+    recordAnswer(draft, question, 'skip');
+    warning = unclearNotice[draft.language] || unclearNotice.en;
+    return ask();
+  }
+  await persist();
+  const hint = answerChoices(draft, question).includes('yes') ? 'yesNo' : 'retry';
+  return say(text(draft.language, hint) + ' ' + question.prompt, 'clarifying');
+}
+
+async function chooseAnswer(intent) {
+  if (processed || !['listening', 'speaking', 'paused', 'clarifying'].includes(mode) ||
+      !answerChoices(draft, question || nextQuestion(draft)).includes(intent)) return;
+  processed = true;
+  const activeTurn = turnId;
+  try {
+    recorder.stop();
+    cancelSpeech();
+    await endNative(true);
+    interim = '';
+    voicePaused = false;
+    if (draft.pending?.id === activeTurn) {
+      draft.pending = null;
+      await removeAudio(activeTurn).catch(() => {});
+    }
+    await interpret(intent);
+  } finally {
+    processed = false;
   }
 }
 
@@ -515,7 +581,7 @@ async function mic() {
   if (!await prepareMic()) return;
   handsFree = true;
   if (!warm && !usesNative()) {
-    model('warm', {}, downloadProgress).then(() => { warm = true; }).catch(() => {});
+    model('warm', {language: languageForAudio()}, downloadProgress).then(() => { warm = true; }).catch(() => {});
   }
   if (draft.phase === 'idle') {
     draft.phase = 'account';
@@ -548,7 +614,7 @@ async function finishTurn() {
 
 async function retryPrompt() {
   interim = '';
-  return say(text(draft.language, 'retry') + ' ' + promptForPhase(), idleMode());
+  return unclearAnswer();
 }
 
 async function processAudio(record, spoken = '') {
@@ -602,6 +668,7 @@ async function importAudio(event) {
   event.target.value = '';
   if (!file || mode === 'pending') return;
   cancelSpeech();
+  unlockSpeech();
   if (file.size > 24 * 1024 * 1024) {
     state(idleMode(), promptForPhase());
     return warn('Choose an audio file smaller than 24 MB.');
@@ -707,6 +774,7 @@ async function stopForButton() {
 }
 
 async function interruptForRead() {
+  unlockSpeech();
   await stopForButton();
   return readReport(false);
 }
@@ -784,6 +852,7 @@ async function loadDraft(id) {
   const entries = await listDrafts().catch(() => []);
   draft = entries.find(entry => entry.id === id) || newDraft();
   question = undefined;
+  unclear = {key: '', count: 0};
   warning = '';
   view(false);
   tab = draft.report ? 'report' : 'transcript';
@@ -797,6 +866,7 @@ async function startOver() {
   await persist();
   draft = newDraft();
   question = undefined;
+  unclear = {key: '', count: 0};
   tab = 'transcript';
   warning = '';
   state('idle', '');

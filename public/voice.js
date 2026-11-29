@@ -1,10 +1,13 @@
 const requests = new Map();
-let worker;
+const workers = new Map();
 let sequence = 0;
 
 export function model(action, payload = {}, progress = () => {}) {
+  const path = action === 'voice' ? '/narration.js' : '/models.js';
+  let worker = workers.get(path);
   if (!worker) {
-    worker = new Worker('/models.js', {type: 'module'});
+    worker = new Worker(path, {type: 'module'});
+    workers.set(path, worker);
     worker.onmessage = ({data}) => {
       const request = requests.get(data.id);
       if (!request) return;
@@ -15,13 +18,14 @@ export function model(action, payload = {}, progress = () => {}) {
       else request.resolve(data.result);
     };
     worker.onerror = () => {
-      for (const request of requests.values()) {
+      for (const [id, request] of requests) {
+        if (request.path !== path) continue;
         clearTimeout(request.timer);
         request.reject(new Error('Speech worker could not start.'));
+        requests.delete(id);
       }
-      requests.clear();
       worker.terminate();
-      worker = undefined;
+      workers.delete(path);
     };
   }
   const id = ++sequence;
@@ -29,8 +33,8 @@ export function model(action, payload = {}, progress = () => {}) {
     const timer = setTimeout(() => {
       requests.delete(id);
       reject(new Error('Speech model timed out.'));
-    }, 300000);
-    requests.set(id, {resolve, reject, progress, timer});
+    }, action === 'voice' ? 60000 : 300000);
+    requests.set(id, {resolve, reject, progress, timer, path});
     worker.postMessage({id, action, ...payload});
   });
 }
@@ -164,63 +168,123 @@ export class Recorder {
 let playing;
 let playbackToken = 0;
 let finishSpeech;
+let playbackContext;
+let narrationBusy = false;
+const readyVoices = new Set();
+
+export function unlockSpeech() {
+  try {
+    playbackContext ??= new AudioContext();
+    if (playbackContext.state !== 'running') playbackContext.resume().catch(() => {});
+  } catch {}
+}
 
 export function stopSpeaking() {
   playbackToken++;
   globalThis.speechSynthesis?.cancel();
   if (playing) {
     try { playing.stop(); } catch {}
-    playing = undefined;
   }
   finishSpeech?.();
 }
 
-export async function speak(words, locale, audioContext, progress) {
+async function narrative(words, language) {
+  if (narrationBusy) return null;
+  narrationBusy = true;
+  const fast = readyVoices.has(language);
+  const work = model('voice', {words, language}).then(result => {
+    readyVoices.add(language);
+    return result;
+  }).catch(() => null).finally(() => { narrationBusy = false; });
+  let timer;
+  try {
+    return await Promise.race([work, new Promise(resolve => {
+      timer = setTimeout(resolve, fast ? Math.min(8500, Math.max(3000, words.length * 24)) : 2200);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function playNeural({audio, rate}, context) {
+  return new Promise((resolve, reject) => {
+    const buffer = context.createBuffer(1, audio.length, rate);
+    buffer.copyToChannel(audio, 0);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    const clean = () => {
+      clearTimeout(timer);
+      if (playing === source) playing = undefined;
+      if (finishSpeech === finish) finishSpeech = undefined;
+    };
+    const finish = () => {
+      clean();
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      try { source.stop(); } catch {}
+      finish();
+    }, Math.min(90000, (buffer.duration + 2) * 1000));
+    playing = source;
+    finishSpeech = finish;
+    source.onended = finish;
+    try {
+      source.start();
+    } catch (error) {
+      clean();
+      reject(error);
+    }
+  });
+}
+
+export async function speak(words, locale, recorderContext, onPlayback = () => {}) {
   const token = ++playbackToken;
   const engine = globalThis.speechSynthesis;
   const lang = locale.split('-')[0];
-  const voices = engine?.getVoices() || [];
-  const matchingVoice = voices.find(item => item.localService && item.lang.toLowerCase() === locale.toLowerCase()) ||
-    voices.find(item => item.localService && item.lang.toLowerCase().startsWith(lang));
-  if (!matchingVoice && lang === 'or' && audioContext) {
-    try {
-      const {audio, rate} = await model('voice', {words}, progress);
-      if (token !== playbackToken) return;
-      const buffer = audioContext.createBuffer(1, audio.length, rate);
-      buffer.copyToChannel(audio, 0);
-      playing = audioContext.createBufferSource();
-      playing.buffer = buffer;
-      playing.connect(audioContext.destination);
-      await new Promise(resolve => {
-        finishSpeech = resolve;
-        playing.onended = resolve;
-        playing.start();
-      });
-      finishSpeech = undefined;
-      return;
-    } catch {
-      if (token !== playbackToken) return;
+  const context = recorderContext?.state === 'running' ? recorderContext : playbackContext;
+  if (context?.state === 'running') {
+    const spoken = await narrative(words, lang);
+    if (token !== playbackToken) return;
+    if (spoken) {
+      try {
+        onPlayback('neural');
+        await playNeural(spoken, context);
+        return;
+      } catch {
+        if (token !== playbackToken) return;
+      }
     }
   }
   if (!engine || token !== playbackToken) return;
+  const voices = engine.getVoices();
+  const matchingVoice = voices.find(item => item.localService && item.lang.toLowerCase() === locale.toLowerCase()) ||
+    voices.find(item => item.localService && item.lang.toLowerCase().split('-')[0] === lang);
   await new Promise(resolve => {
     const utterance = new SpeechSynthesisUtterance(words);
     utterance.lang = locale;
     if (matchingVoice) utterance.voice = matchingVoice;
-    utterance.rate = 0.91;
+    utterance.rate = 0.93;
     const done = () => {
       clearTimeout(timer);
-      finishSpeech = undefined;
+      if (finishSpeech === done) finishSpeech = undefined;
       resolve();
     };
-    let timer = setTimeout(done, 5500);
+    let timer = setTimeout(() => {
+      engine.cancel();
+      done();
+    }, 2600);
     utterance.onstart = () => {
+      onPlayback('browser');
       clearTimeout(timer);
-      timer = setTimeout(done, Math.min(90000, Math.max(7000, words.length * 115)));
+      timer = setTimeout(() => {
+        engine.cancel();
+        done();
+      }, Math.min(90000, Math.max(4500, words.length * 110)));
     };
     finishSpeech = done;
     utterance.onend = done;
     utterance.onerror = done;
-    engine.speak(utterance);
+    try { engine.speak(utterance); } catch { done(); }
   });
 }
