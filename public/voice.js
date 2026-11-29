@@ -75,17 +75,22 @@ export class Recorder {
     this.active = false;
   }
 
+  arm() {
+    if (!this.context || this.context.state === 'closed') this.context = new AudioContext();
+    const resume = this.context.resume();
+    resume.catch(() => {});
+    return resume;
+  }
+
   async open() {
     const track = this.stream?.getAudioTracks()[0];
     if (this.context && this.context.state !== 'closed' && track?.readyState === 'live') {
       await this.context.resume();
       return;
     }
-    this.close();
-    const context = new AudioContext();
-    this.context = context;
-    const resume = context.resume();
-    resume.catch(() => {});
+    this.release();
+    const resume = this.arm();
+    const context = this.context;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1}
@@ -115,6 +120,8 @@ export class Recorder {
         this.node = context.createScriptProcessor(4096, 1, 1);
         this.node.onaudioprocess = event => this.receive(new Float32Array(event.inputBuffer.getChannelData(0)));
       }
+      this.input = input;
+      this.silence = silence;
       input.connect(this.node).connect(silence).connect(context.destination);
     } catch (error) {
       if (this.context === context) this.close();
@@ -175,21 +182,28 @@ export class Recorder {
   stop() {
     if (!this.active) return null;
     this.active = false;
-    this.stream.getAudioTracks().forEach(track => { track.enabled = false; });
-    if (this.voiced < 0.16) return null;
-    return pack(this.parts, this.context.sampleRate);
+    const samples = this.voiced < 0.16 ? null : pack(this.parts, this.context.sampleRate);
+    this.release();
+    return samples;
+  }
+
+  release() {
+    const stream = this.stream;
+    this.stream = null;
+    stream?.getTracks().forEach(track => track.stop());
+    this.input?.disconnect();
+    this.node?.disconnect();
+    this.silence?.disconnect();
+    this.input = this.node = this.silence = null;
   }
 
   close() {
     this.active = false;
-    const stream = this.stream;
-    this.stream = null;
-    stream?.getTracks().forEach(track => track.stop());
-    this.node?.disconnect();
-    this.node = null;
+    this.release();
     if (this.context && this.context.state !== 'closed') this.context.close().catch(() => {});
     this.context = null;
   }
+
 }
 
 let playbackToken = 0;
@@ -264,14 +278,19 @@ export function stopSpeaking() {
   delete element.dataset.replay;
 }
 
+function startStudio(words, language) {
+  if (narrationBusy) return null;
+  narrationBusy = true;
+  return model('voice', {words, language}).then(result => {
+    readyVoices.add(language);
+    return result;
+  }).catch(() => null).finally(() => { narrationBusy = false; });
+}
+
 async function narrative(words, language, quality) {
   const fast = readyVoices.has(language);
-  if (quality === 'studio' && !narrationBusy) {
-    narrationBusy = true;
-    const work = model('voice', {words, language}).then(result => {
-      readyVoices.add(language);
-      return result;
-    }).catch(() => null).finally(() => { narrationBusy = false; });
+  const work = quality === 'studio' ? startStudio(words, language) : null;
+  if (work) {
     let timer;
     try {
       const result = await Promise.race([work, new Promise(resolve => {
@@ -285,14 +304,20 @@ async function narrative(words, language, quality) {
   return model('voice-lite', {words, language}).catch(() => null);
 }
 
-function playMedia(spoken, onPlayback) {
+function playMedia(spoken, onPlayback, clip) {
   const element = player();
   if (!element) return Promise.resolve(false);
   finishSpeech?.(false);
   audioSession('playback');
-  element.hidden = true;
+  element.hidden = false;
   delete element.dataset.replay;
-  setAudio(element, speechWave(spoken.audio, spoken.rate));
+  if (clip) {
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    audioUrl = undefined;
+    element.src = clip;
+  } else {
+    setAudio(element, speechWave(spoken.audio, spoken.rate));
+  }
   return new Promise(resolve => {
     let timer;
     const finish = (completed, replay = false) => {
@@ -302,6 +327,7 @@ function playMedia(spoken, onPlayback) {
       element.removeEventListener('playing', started);
       element.removeEventListener('ended', ended);
       element.removeEventListener('error', failed);
+      element.hidden = !replay;
       if (replay) {
         element.pause();
         element.dataset.replay = 'true';
@@ -312,8 +338,9 @@ function playMedia(spoken, onPlayback) {
     const started = () => {
       primed = true;
       clearTimeout(timer);
-      timer = setTimeout(() => finish(false, true), Math.min(120000, (spoken.audio.length / spoken.rate + 5) * 1000));
-      onPlayback(spoken.compact ? 'compact' : 'neural');
+      const seconds = Number.isFinite(element.duration) ? element.duration : 115;
+      timer = setTimeout(() => finish(false, true), Math.min(120000, (seconds + 5) * 1000));
+      onPlayback(clip || !spoken.compact ? 'neural' : 'compact');
     };
     const ended = () => finish(true);
     const failed = () => finish(false, true);
@@ -326,9 +353,17 @@ function playMedia(spoken, onPlayback) {
   });
 }
 
-export async function speak(words, locale, quality, onPlayback = () => {}) {
+export async function speak(words, locale, quality, onPlayback = () => {}, clip) {
   const token = ++playbackToken;
   const language = locale.split('-')[0];
+  if (clip && (!clip.fallback || quality !== 'studio' || !readyVoices.has(language))) {
+    const playback = await playMedia(null, onPlayback, clip.url);
+    if (token !== playbackToken) return false;
+    if (playback || player()?.dataset.replay === 'true') {
+      if (quality === 'studio' && !readyVoices.has(language)) startStudio(words, language);
+      return playback;
+    }
+  }
   const spoken = await narrative(words, language, quality);
   if (token !== playbackToken || !spoken) return false;
   return playMedia(spoken, onPlayback);

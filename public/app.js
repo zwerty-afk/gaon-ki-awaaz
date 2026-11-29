@@ -31,7 +31,7 @@ let voicePaused = false;
 let micRequest = 0;
 let desk = {email: false, extraction: false};
 let prefs = {
-  language: readPref('field-language', 'hi'), quality: readPref('field-quality', 'compact'),
+  language: readPref('field-language', 'hi'), quality: readPref('field-quality', 'studio'),
   publication: readPref('field-publication', 'auto'), whatsapp: readPref('field-whatsapp'), email: readPref('field-email')
 };
 
@@ -292,10 +292,24 @@ function cancelSpeech() {
   stopSpeaking();
 }
 
+const bundledQuestions = ['intro','event','place','time','witness','impact','impactWitness','impactSource','source','ready','verify','correction','retry','yesNo','approved'];
+
+function questionClip(words, language) {
+  if (language !== 'hi') return;
+  let key = bundledQuestions.find(candidate => text(language, candidate) === words);
+  let fallback = false;
+  if (!key && question?.prompt === words) {
+    key = question.key.startsWith('check') ? 'check' :
+      question.key === 'time' && draft.facts.time ? 'timeHint' : question.key;
+    fallback = ['check','timeHint','direct','quote'].includes(key);
+  }
+  if (key) return {url: '/prompt-hi-' + key + '.m4a', fallback};
+}
+
 function speakHere(words, language) {
   return speak(words, locales[language], prefs.quality, source => {
-    $('state').textContent = source === 'neural' ? 'Speaking · on-device voice' : 'Speaking · quick local voice';
-  });
+    $('state').textContent = source === 'neural' ? 'Speaking · local voice' : 'Speaking · quick local voice';
+  }, questionClip(words, language));
 }
 
 async function say(words, next = 'clarifying', listen = handsFree) {
@@ -513,19 +527,21 @@ function idleMode() {
 }
 
 function downloadProgress(percent) {
-  if (['opening', 'thinking', 'speaking', 'reading'].includes(mode)) {
+  if (['opening', 'thinking'].includes(mode)) {
     $('state').textContent = 'Loading speech model · ' + percent + '%';
   }
 }
 
-function listenNow() {
-  if (!recorder.context || recorder.active || !handsFree) return;
+async function listenNow() {
+  if (recorder.active || !handsFree) return;
+  const message = prompt || promptForPhase();
+  if (!await prepareMic() || !handsFree) return;
   interim = '';
   preview = null;
   turnId = crypto.randomUUID();
   turnStart = Date.now();
   $('record-time').value = '00:00';
-  state(voicePaused ? 'paused' : 'listening');
+  state(voicePaused ? 'paused' : 'listening', message);
   recorder.start(draft.phase === 'account');
 }
 
@@ -619,8 +635,8 @@ async function mic() {
   voicePaused = false;
   cancelSpeech();
   warning = '';
-  unlockSpeech();
-  if (!await prepareMic()) return;
+  try { recorder.arm(); } catch {}
+  if (draft.phase !== 'idle') unlockSpeech();
   handsFree = true;
   if (!warm) {
     model('warm', {language: languageForAudio()}, downloadProgress).then(() => { warm = true; }).catch(() => {});

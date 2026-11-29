@@ -9,6 +9,22 @@ const assets = new Map([
   ['.ico', 'image/x-icon'], ['.m4a', 'audio/mp4']
 ]);
 
+function sendAudio(req, res, file, headers) {
+  const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
+  res.setHeader('Accept-Ranges', 'bytes');
+  if (!range || (!range[1] && !range[2])) {
+    res.writeHead(200, {...headers, 'Content-Length': file.length});
+    return res.end(req.method === 'HEAD' ? undefined : file);
+  }
+  const start = range[1] ? Number(range[1]) : Math.max(0, file.length - Number(range[2]));
+  const end = range[1] && range[2] ? Math.min(Number(range[2]), file.length - 1) : file.length - 1;
+  if (start > end || start >= file.length) {
+    return res.writeHead(416, {'Content-Range': 'bytes */' + file.length}).end();
+  }
+  res.writeHead(206, {...headers, 'Content-Length': end - start + 1, 'Content-Range': 'bytes ' + start + '-' + end + '/' + file.length});
+  return res.end(req.method === 'HEAD' ? undefined : file.subarray(start, end + 1));
+}
+
 createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -23,7 +39,9 @@ createServer(async (req, res) => {
   }
   try {
     const file = await readFile(new URL('./public/' + name, import.meta.url));
-    res.writeHead(200, {'Content-Type': type, 'Cache-Control': 'no-cache'});
+    const headers = {'Content-Type': type, 'Cache-Control': 'no-cache'};
+    if (type === 'audio/mp4') return sendAudio(req, res, file, headers);
+    res.writeHead(200, headers);
     res.end(req.method === 'HEAD' ? undefined : file);
   } catch {
     res.writeHead(404).end();
