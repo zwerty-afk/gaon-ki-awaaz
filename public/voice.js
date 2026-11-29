@@ -33,7 +33,7 @@ export function model(action, payload = {}, progress = () => {}) {
     const timer = setTimeout(() => {
       requests.delete(id);
       reject(new Error('Speech model timed out.'));
-    }, action === 'voice-lite' ? 5500 : action === 'voice' ? 60000 : 150000);
+    }, action === 'voice-lite' ? 12000 : action === 'voice' ? 60000 : 150000);
     requests.set(id, {resolve, reject, progress, timer, path});
     worker.postMessage({id, action, ...payload});
   });
@@ -123,6 +123,7 @@ export class Recorder {
   }
 
   start(longTurn = false) {
+    audioSession('play-and-record');
     this.active = true;
     this.parts = [];
     this.preroll = [];
@@ -191,26 +192,76 @@ export class Recorder {
   }
 }
 
-let playing;
 let playbackToken = 0;
 let finishSpeech;
-let playbackContext;
+let audioUrl;
+let primed = false;
 let narrationBusy = false;
 const readyVoices = new Set();
 
-export function unlockSpeech() {
+function audioSession(type) {
   try {
-    playbackContext ??= new AudioContext();
-    if (playbackContext.state !== 'running') playbackContext.resume().catch(() => {});
+    if (navigator.audioSession) navigator.audioSession.type = type;
   } catch {}
+}
+
+export function speechWave(samples, rate) {
+  const bytes = new ArrayBuffer(44 + samples.length * 2);
+  const header = new DataView(bytes);
+  const write = (offset, text) => {
+    for (let i = 0; i < text.length; i++) header.setUint8(offset + i, text.charCodeAt(i));
+  };
+  write(0, 'RIFF');
+  header.setUint32(4, bytes.byteLength - 8, true);
+  write(8, 'WAVEfmt ');
+  header.setUint32(16, 16, true);
+  header.setUint16(20, 1, true);
+  header.setUint16(22, 1, true);
+  header.setUint32(24, rate, true);
+  header.setUint32(28, rate * 2, true);
+  header.setUint16(32, 2, true);
+  header.setUint16(34, 16, true);
+  write(36, 'data');
+  header.setUint32(40, samples.length * 2, true);
+  let peak = 0;
+  for (const sample of samples) if (Number.isFinite(sample)) peak = Math.max(peak, Math.abs(sample));
+  const gain = peak ? Math.min(5, 0.86 / peak) : 1;
+  for (let i = 0; i < samples.length; i++) {
+    const sample = Number.isFinite(samples[i]) ? samples[i] : 0;
+    header.setInt16(44 + i * 2, Math.round(sample * gain * 32767), true);
+  }
+  return new Blob([bytes], {type: 'audio/wav'});
+}
+
+function player() {
+  return document.getElementById('speech-output');
+}
+
+function setAudio(element, wave) {
+  if (audioUrl) URL.revokeObjectURL(audioUrl);
+  audioUrl = URL.createObjectURL(wave);
+  element.src = audioUrl;
+  return audioUrl;
+}
+
+export function unlockSpeech() {
+  const element = player();
+  if (!element || primed || finishSpeech || !element.hidden) return;
+  audioSession('playback');
+  const url = setAudio(element, speechWave(new Float32Array(1600), 16000));
+  element.play().then(() => {
+    if (element.src === url) primed = true;
+  }).catch(() => {});
 }
 
 export function stopSpeaking() {
   playbackToken++;
-  if (playing) {
-    try { playing.stop(); } catch {}
-  }
-  finishSpeech?.();
+  const element = player();
+  finishSpeech?.(false);
+  if (!element) return;
+  element.pause();
+  element.hidden = true;
+  delete element.dataset.replay;
 }
 
 async function narrative(words, language, quality) {
@@ -234,50 +285,51 @@ async function narrative(words, language, quality) {
   return model('voice-lite', {words, language}).catch(() => null);
 }
 
-function playNeural({audio, rate}, context) {
-  return new Promise((resolve, reject) => {
-    const buffer = context.createBuffer(1, audio.length, rate);
-    buffer.copyToChannel(audio, 0);
-    const source = context.createBufferSource();
-    source.buffer = buffer;
-    source.connect(context.destination);
-    const clean = () => {
+function playMedia(spoken, onPlayback) {
+  const element = player();
+  if (!element) return Promise.resolve(false);
+  finishSpeech?.(false);
+  audioSession('playback');
+  element.hidden = true;
+  delete element.dataset.replay;
+  setAudio(element, speechWave(spoken.audio, spoken.rate));
+  return new Promise(resolve => {
+    let timer;
+    const finish = (completed, replay = false) => {
+      if (finishSpeech !== finish) return;
+      finishSpeech = undefined;
       clearTimeout(timer);
-      if (playing === source) playing = undefined;
-      if (finishSpeech === finish) finishSpeech = undefined;
+      element.removeEventListener('playing', started);
+      element.removeEventListener('ended', ended);
+      element.removeEventListener('error', failed);
+      if (replay) {
+        element.pause();
+        element.dataset.replay = 'true';
+        element.hidden = false;
+      }
+      resolve(completed);
     };
-    const finish = () => {
-      clean();
-      resolve();
+    const started = () => {
+      primed = true;
+      clearTimeout(timer);
+      timer = setTimeout(() => finish(false, true), Math.min(120000, (spoken.audio.length / spoken.rate + 5) * 1000));
+      onPlayback(spoken.compact ? 'compact' : 'neural');
     };
-    const timer = setTimeout(() => {
-      try { source.stop(); } catch {}
-      finish();
-    }, Math.min(90000, (buffer.duration + 2) * 1000));
-    playing = source;
+    const ended = () => finish(true);
+    const failed = () => finish(false, true);
     finishSpeech = finish;
-    source.onended = finish;
-    try {
-      source.start();
-    } catch (error) {
-      clean();
-      reject(error);
-    }
+    element.addEventListener('playing', started, {once: true});
+    element.addEventListener('ended', ended, {once: true});
+    element.addEventListener('error', failed, {once: true});
+    timer = setTimeout(failed, 4000);
+    element.play().catch(failed);
   });
 }
 
-export async function speak(words, locale, recorderContext, quality, onPlayback = () => {}) {
+export async function speak(words, locale, quality, onPlayback = () => {}) {
   const token = ++playbackToken;
   const language = locale.split('-')[0];
-  const context = recorderContext?.state === 'running' ? recorderContext : playbackContext;
-  if (context?.state !== 'running') return false;
   const spoken = await narrative(words, language, quality);
   if (token !== playbackToken || !spoken) return false;
-  try {
-    onPlayback(spoken.compact ? 'compact' : 'neural');
-    await playNeural(spoken, context);
-    return token === playbackToken;
-  } catch {
-    return false;
-  }
+  return playMedia(spoken, onPlayback);
 }

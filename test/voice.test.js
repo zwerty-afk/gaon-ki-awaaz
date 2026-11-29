@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {speak, speechWave, stopSpeaking} from '../public/voice.js';
+
+test('spoken PCM is encoded as an audible mono WAV without clipping', async () => {
+  const blob = speechWave(Float32Array.of(-0.08, 0, 0.08, NaN), 24000);
+  const bytes = await blob.arrayBuffer();
+  const header = new DataView(bytes);
+  assert.equal(blob.type, 'audio/wav');
+  assert.equal(new TextDecoder().decode(bytes.slice(0, 4)), 'RIFF');
+  assert.equal(header.getUint32(24, true), 24000);
+  assert.equal(header.getUint16(22, true), 1);
+  assert.equal(header.getUint32(40, true), 8);
+  assert.equal(header.getInt16(44, true), -13107);
+  assert.equal(header.getInt16(48, true), 13107);
+  assert.equal(header.getInt16(50, true), 0);
+});
+
+test('blocked autoplay offers a prepared player, and playback completes on the media event', async t => {
+  const element = new EventTarget();
+  element.hidden = true;
+  element.dataset = {};
+  element.pause = () => {};
+  element.play = async () => { throw new DOMException('Autoplay blocked', 'NotAllowedError'); };
+  t.mock.method(globalThis.URL, 'createObjectURL', () => 'blob:voice-test');
+  t.mock.method(globalThis.URL, 'revokeObjectURL', () => {});
+  const oldDocument = globalThis.document;
+  const oldWorker = globalThis.Worker;
+  globalThis.document = {getElementById: () => element};
+  globalThis.Worker = class {
+    postMessage({id}) {
+      queueMicrotask(() => this.onmessage({data: {id, result: {audio: new Float32Array(2000), rate: 24000, compact: true}}}));
+    }
+  };
+  try {
+    assert.equal(await speak('पहला प्रश्न', 'hi-IN', 'compact'), false);
+    assert.equal(element.hidden, false);
+    assert.equal(element.dataset.replay, 'true');
+    assert.equal(element.src, 'blob:voice-test');
+    let source;
+    element.play = async () => {
+      element.dispatchEvent(new Event('playing'));
+      element.dispatchEvent(new Event('ended'));
+    };
+    assert.equal(await speak('अगला प्रश्न', 'hi-IN', 'compact', value => { source = value; }), true);
+    assert.equal(source, 'compact');
+    assert.equal(element.hidden, true);
+    assert.equal(element.dataset.replay, undefined);
+  } finally {
+    stopSpeaking();
+    globalThis.document = oldDocument;
+    globalThis.Worker = oldWorker;
+  }
+});

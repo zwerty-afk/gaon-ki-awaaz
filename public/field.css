@@ -247,3 +247,5 @@ dialog .hint, dialog small { color: var(--muted); font-size: 13px; font-weight: 
   .tabs { gap: 12px; }
   .fact-row { grid-template-columns: minmax(69px, .25fr) minmax(0, 1fr) auto; }
 }
+
+#speech-output { width: min(100%, 320px); height: 40px; margin-top: 12px; }

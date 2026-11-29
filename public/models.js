@@ -1,8 +1,8 @@
 const needle = 'https://cdn.jsdelivr.net/gh/udgamlabs/shruti@68a8d77e88e58ed1201cc20a9c4adc5d9750723f/examples/browser/needle/';
 const weights = {
-  hi: ['Shruti/resolve/11f26f7ccdc0324d623937601fe497efceca6e6e/shruti.cact', 29546527, 'b189e954aaed4a9fd41acbad3ac05e486381e96325b22a4c695b9ea5153d7065'],
-  mr: ['shruti-marathi/resolve/f81f681d63140df46b26560cadedf4ac1405889c/shruti-marathi.cact', 29659445, 'f51a92944cc25515e703518cfef5ec9c52bf0db4cf91741530ebdded1df5bb05'],
-  or: ['shruti-odia/resolve/757a74f028378a9845f21277b76a33d058a722e1/shruti-odia.cact', 29742249, 'e2818089abbd521b2224c01eec0d40e926673427d1abb0f78c27ebcfef71541d']
+  hi: ['byteknotlabs/AksharSTT-V4/resolve/dc56f031e121941d77216ca6a80e3e05368bcf2c/akshar-v4.cact', 29546527, '076782372806bc2f6a74299d857fd37b22ec1609ddfbab5a02c2078d5493bd75'],
+  mr: ['udgamlabs/shruti-marathi/resolve/f81f681d63140df46b26560cadedf4ac1405889c/shruti-marathi.cact', 29659445, 'f51a92944cc25515e703518cfef5ec9c52bf0db4cf91741530ebdded1df5bb05'],
+  or: ['udgamlabs/shruti-odia/resolve/757a74f028378a9845f21277b76a33d058a722e1/shruti-odia.cact', 29742249, 'e2818089abbd521b2224c01eec0d40e926673427d1abb0f78c27ebcfef71541d']
 };
 const encoder = new TextEncoder();
 let engine;
@@ -64,7 +64,7 @@ async function boot(language, id) {
   });
   const [wasm, weightsFile] = await Promise.all([
     runtimeBytes,
-    cachedFetch('https://huggingface.co/udgamlabs/' + path, size, digest, percent => self.postMessage({id, status: 'download', percent}))
+    cachedFetch('https://huggingface.co/' + path, size, digest, percent => self.postMessage({id, status: 'download', percent}))
   ]);
   engine = undefined;
   loaded = undefined;

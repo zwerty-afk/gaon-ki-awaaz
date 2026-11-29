@@ -293,7 +293,7 @@ function cancelSpeech() {
 }
 
 function speakHere(words, language) {
-  return speak(words, locales[language], recorder.context, prefs.quality, source => {
+  return speak(words, locales[language], prefs.quality, source => {
     $('state').textContent = source === 'neural' ? 'Speaking · on-device voice' : 'Speaking · quick local voice';
   });
 }
@@ -304,9 +304,9 @@ async function say(words, next = 'clarifying', listen = handsFree) {
   state('speaking', words);
   const played = await speakHere(words, draft.language);
   if (token !== speechToken) return;
-  if (!played && !warning) warning = 'Use Hear question again if sound did not start.';
+  if (!played && !warning) warning = $('speech-output').hidden ? 'Use Hear question again if sound did not start.' : 'Tap Play to hear the voice prompt.';
   state(next, words);
-  if (listen && handsFree) listenNow();
+  if (listen && handsFree && $('speech-output').hidden) listenNow();
 }
 
 async function ask(next = true) {
@@ -340,8 +340,13 @@ async function readReport(listen = handsFree) {
   state('reading', text(draft.language, 'ready'));
   await speakHere(text(draft.language, 'ready'), draft.language);
   if (token !== speechToken) return;
-  await speakHere(reportText(draft.report), publication());
+  const played = await speakHere(reportText(draft.report), publication());
   if (token !== speechToken) return;
+  if (!played && !$('speech-output').hidden) {
+    warn('Tap Play to hear the full report.');
+    state('reviewing', verificationPrompt());
+    return;
+  }
   const approved = draft.approved;
   draft.phase = approved ? 'approved' : 'review';
   return say(approved ? approvalPrompt() : verificationPrompt(), approved ? 'approved' : 'reviewing', listen);
@@ -614,6 +619,7 @@ async function mic() {
   voicePaused = false;
   cancelSpeech();
   warning = '';
+  unlockSpeech();
   if (!await prepareMic()) return;
   handsFree = true;
   if (!warm) {
@@ -974,6 +980,14 @@ function network() {
 }
 
 $('mic').addEventListener('click', mic);
+$('speech-output').addEventListener('ended', event => {
+  if (event.target.dataset.replay !== 'true') return;
+  delete event.target.dataset.replay;
+  event.target.hidden = true;
+  warning = '';
+  render();
+  if (handsFree) listenNow();
+});
 $('stop').addEventListener('click', finishTurn);
 $('pause').addEventListener('click', pauseMic);
 $('repeat').addEventListener('click', repeatQuestion);
