@@ -136,7 +136,7 @@ export class Recorder {
     }
   }
 
-  start(longTurn = false) {
+  start(turn = 'standard') {
     audioSession('play-and-record');
     this.active = true;
     this.parts = [];
@@ -147,7 +147,8 @@ export class Recorder {
     this.voiced = 0;
     this.opened = performance.now();
     this.checkpoint = this.opened;
-    this.longTurn = longTurn;
+    this.longTurn = turn === 'account';
+    this.minimumVoice = turn === 'yes-no' ? 0.07 : 0.16;
     this.stream.getAudioTracks().forEach(track => { track.enabled = true; });
   }
 
@@ -176,7 +177,7 @@ export class Recorder {
       }
       const pause = this.longTurn ? 4500 : 2650;
       if (now - this.last > pause || now - this.started > (this.longTurn ? 75000 : 30000)) {
-        if (this.voiced > 0.2) this.callbacks.stop();
+        if (this.voiced >= this.minimumVoice) this.callbacks.stop();
         else this.callbacks.silent();
       }
     } else {
@@ -189,7 +190,7 @@ export class Recorder {
   stop() {
     if (!this.active) return null;
     this.active = false;
-    const samples = this.voiced < 0.16 ? null : pack(this.parts, this.context.sampleRate);
+    const samples = this.voiced < this.minimumVoice ? null : pack(this.parts, this.context.sampleRate);
     this.release();
     return samples;
   }

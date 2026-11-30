@@ -25,6 +25,39 @@ test('Hindi answers confirm or skip one question at a time', () => {
   assert.equal(answerIntent('Mainne apni aankhon se dekha tha.'), 'yes');
 });
 
+test('natural Hindi and Hinglish eyewitness answers advance to the right question', () => {
+  const toWitness = () => {
+    const draft = newDraft();
+    draft.facts = extract('रामपुर गाँव में आज सुबह आठ बजे पुल टूट गया। दो बच्चे घायल हुए।');
+    assert.equal(recordAnswer(draft, nextQuestion(draft), 'हाँ'), true);
+    assert.equal(nextQuestion(draft).key, 'witness');
+    return draft;
+  };
+
+  for (const answer of ['हाँ, मैंने यह घटना अपनी आँखों से देखी थी।', 'मैंने घटना ख़ुद देखी थी।', 'हां जी', 'Haan maine ghatna khud dekhi thi']) {
+    const draft = toWitness();
+    assert.equal(recordAnswer(draft, nextQuestion(draft), answer), true, answer);
+    assert.equal(draft.facts.witness, true, answer);
+    assert.equal(nextQuestion(draft).key, 'checkImpact', answer);
+  }
+
+  for (const answer of ['जी नहीं।', 'जी नहीं, मैंने घटना नहीं देखी थी।', 'मैंने यह घटना देखी नहीं थी।', 'Nahi maine ghatna khud nahi dekhi thi']) {
+    const draft = toWitness();
+    assert.equal(recordAnswer(draft, nextQuestion(draft), answer), true, answer);
+    assert.equal(draft.facts.witness, false, answer);
+    assert.equal(nextQuestion(draft).key, 'source', answer);
+  }
+
+  const draft = toWitness();
+  for (const answer of ['क्या आपने घटना खुद देखी?', 'हाँ, मैंने सुना था', 'रामपुर में']) {
+    assert.equal(recordAnswer(draft, nextQuestion(draft), answer), false, answer);
+    assert.equal(nextQuestion(draft).key, 'witness', answer);
+  }
+  assert.equal(recordAnswer(draft, nextQuestion(draft), 'अगला सवाल'), true);
+  assert.equal(draft.facts.witness, undefined);
+  assert.equal(nextQuestion(draft).key, 'source');
+});
+
 test('rejected details remain unavailable and do not repeat after skip', () => {
   const draft = newDraft();
   draft.facts = extract(mixed);

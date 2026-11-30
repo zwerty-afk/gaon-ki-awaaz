@@ -1,6 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {speak, speechWave, stopSpeaking} from '../public/voice.js';
+import {Recorder, speak, speechWave, stopSpeaking} from '../public/voice.js';
+
+test('brief yes or no responses survive microphone silence detection', t => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const speech = new Float32Array(4096).fill(0.08);
+  const silence = new Float32Array(4096);
+  const recorder = new Recorder({
+    level() {},
+    stop() { captured = recorder.stop(); },
+    silent() { captured = null; recorder.stop(); }
+  });
+  let captured;
+  recorder.context = {sampleRate: 48000};
+  const capture = profile => {
+    captured = undefined;
+    recorder.stream = {getAudioTracks: () => [], getTracks: () => []};
+    recorder.start(profile);
+    now += 86;
+    recorder.receive(speech);
+    for (let frame = 0; frame < 60 && recorder.active; frame++) {
+      now += 86;
+      recorder.receive(silence);
+    }
+    return captured;
+  };
+  assert.ok(capture('yes-no').length > 1500);
+  assert.equal(capture('account'), null);
+});
 
 test('spoken PCM is encoded as an audible mono WAV without clipping', async () => {
   const blob = speechWave(Float32Array.of(-0.08, 0, 0.08, NaN), 24000);

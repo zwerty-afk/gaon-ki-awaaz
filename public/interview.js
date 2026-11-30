@@ -199,6 +199,27 @@ export function answerChoices(draft, question) {
   return ['witness', 'impactWitness', 'direct', 'checkPlace', 'checkImpact'].includes(question.key) ? ['yes', 'no', 'skip'] : ['skip'];
 }
 
+const noSight = 'नहीं|नही|न|nah[iy]n?|did not|didn.t|not';
+const firsthand = 'खुद(?: ही)?|स्वयं|अपनी आ[ँं]खों से|khud|apni aankhon se';
+const sightClause = new RegExp([
+  '^(?:(?<reply>हाँ|हां|हा|yes|haan?|han|नहीं|नही|ना|nah[iy]n?|no)(?: जी| ji)? )?',
+  '(?:(?:मैंने|हमने|मैं ने|हम ने|mainn?e|humne|i) )?',
+  `(?:(?:${firsthand}) )?`,
+  '(?:(?:(?:(?:यह|ये|इस|वह|वो) )?घटना(?: को)?|इसका असर|ये|वो|ghatna(?: ko)?|it|that) )?',
+  `(?:(?:${firsthand}) )?(?:(?<before>${noSight}) )?`,
+  '(?:देख[ाीे]|dekha|dekhi|saw|see)',
+  `(?: (?<after>${noSight}))?(?: (?:था|थी|है|tha|thi|hai|myself|it|that))*$`
+].join(''), 'iu');
+
+function eyewitnessIntent(value) {
+  const words = spokenWords(value).replace(/़/gu, '').replace(/^(?:जी|ji) /iu, '');
+  if (/^(?:हाँ जी|हां जी|haan? ji|han ji)$/iu.test(words)) return 'yes';
+  const match = sightClause.exec(words)?.groups;
+  if (match) return match.before || match.after || command(match.reply || '') === 'no' ? 'no' : 'yes';
+  const intent = answerIntent(words);
+  return intent === 'yes' && /(?:सुना|suna|heard)/iu.test(words) ? '' : intent;
+}
+
 export function languageOf(value, hint = '', fallback = 'hi') {
   const matching = {hindi: 'hi', marathi: 'mr', english: 'en', odia: 'or', oriya: 'or', en: 'en', hi: 'hi', mr: 'mr', or: 'or'};
   if (/[\u0b00-\u0b7f]/u.test(value)) return 'or';
@@ -256,8 +277,8 @@ export function nextQuestion(draft) {
 }
 
 export function recordAnswer(draft, question, value) {
-  const intent = answerIntent(value);
   const {key, field} = question;
+  const intent = ['witness', 'impactWitness'].includes(key) ? eyewitnessIntent(value) : answerIntent(value);
   const binary = ['witness', 'impactWitness', 'direct'].includes(key);
   const check = key.startsWith('check');
   if (binary && !['yes', 'no', 'skip'].includes(intent)) return false;

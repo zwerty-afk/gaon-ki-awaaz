@@ -312,11 +312,11 @@ function speakHere(words, language) {
   }, questionClip(words, language));
 }
 
-async function say(words, next = 'clarifying', listen = handsFree) {
+async function say(words, next = 'clarifying', listen = handsFree, spoken = words) {
   const token = ++speechToken;
   processed = false;
   state('speaking', words);
-  const played = await speakHere(words, draft.language);
+  const played = await speakHere(spoken, draft.language);
   if (token !== speechToken) return;
   if (!played && !warning) warning = $('speech-output').hidden ? 'Use Hear question again if sound did not start.' : 'Tap Play to hear the voice prompt.';
   state(next, words);
@@ -483,8 +483,8 @@ async function unclearAnswer(answer = '') {
     return ask();
   }
   await persist();
-  const hint = answerChoices(draft, question).includes('yes') ? 'yesNo' : 'retry';
-  return say(text(draft.language, hint) + ' ' + question.prompt, 'clarifying');
+  const hint = text(draft.language, answerChoices(draft, question).includes('yes') ? 'yesNo' : 'retry');
+  return say(hint + ' ' + question.prompt, 'clarifying', handsFree, hint);
 }
 
 async function chooseAnswer(intent) {
@@ -542,7 +542,8 @@ async function listenNow() {
   turnStart = Date.now();
   $('record-time').value = '00:00';
   state(voicePaused ? 'paused' : 'listening', message);
-  recorder.start(draft.phase === 'account');
+  const shortAnswer = answerChoices(draft, question || nextQuestion(draft)).includes('yes');
+  recorder.start(draft.phase === 'account' ? 'account' : shortAnswer ? 'yes-no' : 'standard');
 }
 
 function checkpoint(samples) {
