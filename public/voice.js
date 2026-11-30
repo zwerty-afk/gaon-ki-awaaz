@@ -348,13 +348,11 @@ function playMedia(spoken, onPlayback, clip) {
 export async function speak(words, locale, quality, onPlayback = () => {}, clip) {
   const token = ++playbackToken;
   const language = locale.split('-')[0];
-  if (clip && (!clip.fallback || quality !== 'studio' || !readyVoices.has(language))) {
-    const playback = await playMedia(null, onPlayback, clip.url);
+  if (clip) {
+    const playback = await playMedia(null, onPlayback, clip);
     if (token !== playbackToken) return false;
-    if (playback || player()?.dataset.replay === 'true') {
-      if (quality === 'studio' && !readyVoices.has(language)) startStudio(words, language);
-      return playback;
-    }
+    if (playback && quality === 'studio' && !readyVoices.has(language)) startStudio(words, language);
+    return playback;
   }
   const spoken = await narrative(words, language, quality);
   if (token !== playbackToken || !spoken) return false;

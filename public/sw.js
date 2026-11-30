@@ -1,7 +1,7 @@
-const cacheName = 'gaon-notebook-v13';
+const cacheName = 'gaon-notebook-v14';
 const runtimeCache = 'gaon-public-runtime-v1';
 const files = ['/', '/app.js', '/field.css', '/interview.js', '/voice.js', '/models.js', '/hindi-model.js', '/narration.js', '/storage.js', '/audio-worklet.js', '/practice.m4a'];
-const promptKeys = ['intro','event','place','time','witness','impact','impactWitness','impactSource','source','ready','verify','correction','retry','yesNo','approved','check','timeHint','direct','quote'];
+const promptKeys = ['intro','event','place','time','witness','impact','impactWitness','impactSource','source','ready','verify','correction','retry','yesNo','approved','checkPlace','checkImpact','timeHint','direct','quote','saved','resume','confirmEmail','confirmWhatsApp','practiceApproved'];
 files.push(...promptKeys.map(key => '/prompt-hi-' + key + '.m4a'));
 const libraryPaths = [
   '/npm/ninada@5.1.2/',

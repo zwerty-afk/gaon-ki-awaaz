@@ -64,9 +64,11 @@ test('blocked autoplay offers a prepared player, and playback completes on the m
   t.mock.method(globalThis.URL, 'revokeObjectURL', () => {});
   const oldDocument = globalThis.document;
   const oldWorker = globalThis.Worker;
+  let synthesisRequests = 0;
   globalThis.document = {getElementById: () => element};
   globalThis.Worker = class {
     postMessage({id}) {
+      synthesisRequests++;
       queueMicrotask(() => this.onmessage({data: {id, result: {audio: new Float32Array(2000), rate: 24000, compact: true}}}));
     }
   };
@@ -84,6 +86,15 @@ test('blocked autoplay offers a prepared player, and playback completes on the m
     assert.equal(source, 'compact');
     assert.equal(element.hidden, true);
     assert.equal(element.dataset.replay, undefined);
+
+    const requestsBeforeClip = synthesisRequests;
+    const clip = '/prompt-hi-checkPlace.m4a';
+    assert.equal(await speak('क्या रामपुर सही है?', 'hi-IN', 'compact', value => { source = value; }, clip), true);
+    assert.equal(element.src, clip);
+    assert.equal(source, 'neural');
+    element.play = async () => { throw new DOMException('Audio unavailable', 'NotSupportedError'); };
+    assert.equal(await speak('क्या रामपुर सही है?', 'hi-IN', 'compact', undefined, clip), false);
+    assert.equal(synthesisRequests, requestsBeforeClip);
   } finally {
     stopSpeaking();
     globalThis.document = oldDocument;

@@ -292,18 +292,21 @@ function cancelSpeech() {
   stopSpeaking();
 }
 
-const bundledQuestions = ['intro','event','place','time','witness','impact','impactWitness','impactSource','source','ready','verify','correction','retry','yesNo','approved'];
+const bundledQuestions = ['intro','event','place','time','witness','impact','impactWitness','impactSource','source','ready','verify','correction','retry','yesNo','approved','saved','resume'];
 
 function questionClip(words, language) {
   if (language !== 'hi') return;
   let key = bundledQuestions.find(candidate => text(language, candidate) === words);
-  let fallback = false;
-  if (!key && question?.prompt === words) {
-    key = question.key.startsWith('check') ? 'check' :
-      question.key === 'time' && draft.facts.time ? 'timeHint' : question.key;
-    fallback = ['check','timeHint','direct','quote'].includes(key);
+  if (!key && draft.phase === 'interview') {
+    const current = question || nextQuestion(draft);
+    if (current?.prompt === words) key = current.key === 'time' && draft.facts.time ? 'timeHint' : current.key;
   }
-  if (key) return {url: '/prompt-hi-' + key + '.m4a', fallback};
+  if (!key && draft.phase === 'confirm' && words === promptForPhase()) {
+    key = draft.channel === 'whatsapp' ? 'confirmWhatsApp' : 'confirmEmail';
+  }
+  if (!key && draft.phase === 'correction' && draft.correctionField && words === factCorrectionPrompt(draft.correctionField)) key = 'correction';
+  if (!key && draft.practice && words === practiceApproved.hi) key = 'practiceApproved';
+  if (key) return '/prompt-hi-' + key + '.m4a';
 }
 
 function speakHere(words, language) {
@@ -473,7 +476,10 @@ async function interpret(words, hint) {
 
 async function unclearAnswer(answer = '') {
   question ||= nextQuestion(draft);
-  if (!question || draft.phase !== 'interview') return say(text(draft.language, 'retry') + ' ' + promptForPhase(), idleMode());
+  if (!question || draft.phase !== 'interview') {
+    const retry = text(draft.language, 'retry');
+    return say(retry + ' ' + promptForPhase(), idleMode(), handsFree, retry);
+  }
   if (answer) addTurn('reporter', answer);
   if (unclear.key !== question.key) unclear = {key: question.key, count: 0};
   unclear.count++;
