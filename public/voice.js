@@ -297,7 +297,7 @@ async function narrative(words, language, quality) {
   return model('voice-lite', {words, language}).catch(() => null);
 }
 
-function playMedia(spoken, onPlayback, clip) {
+function playMedia(spoken, onPlayback, clip, onBlocked) {
   const element = player();
   if (!element) return Promise.resolve(false);
   finishSpeech?.(false);
@@ -330,14 +330,20 @@ function playMedia(spoken, onPlayback, clip) {
     const started = () => {
       clearTimeout(timer);
       const seconds = Number.isFinite(element.duration) ? element.duration : 115;
-      timer = setTimeout(() => finish(false, true), Math.min(120000, (seconds + 5) * 1000));
+      timer = setTimeout(blocked, Math.max(5000, (seconds - (element.currentTime || 0) + 8) * 1000));
       onPlayback(clip || !spoken.compact ? 'neural' : 'compact');
     };
     const ended = () => finish(true);
     const failed = () => finish(false);
-    const blocked = () => finish(false, true);
+    const blocked = () => {
+      if (finishSpeech !== finish) return;
+      if (!onBlocked) return finish(false, true);
+      clearTimeout(timer);
+      element.pause();
+      onBlocked();
+    };
     finishSpeech = finish;
-    element.addEventListener('playing', started, {once: true});
+    element.addEventListener('playing', started);
     element.addEventListener('ended', ended, {once: true});
     element.addEventListener('error', failed, {once: true});
     timer = setTimeout(blocked, 4000);
@@ -357,4 +363,19 @@ export async function speak(words, locale, quality, onPlayback = () => {}, clip)
   const spoken = await narrative(words, language, quality);
   if (token !== playbackToken || !spoken) return false;
   return playMedia(spoken, onPlayback);
+}
+
+export async function speakReport(words, locale, quality, onPlayback, onBlocked) {
+  const token = ++playbackToken;
+  const language = locale.split('-')[0];
+  const sections = words.split(/\n\s*\n/u).map(section => section.replace(/\s*[·—]\s*/gu, ', ').trim()).filter(Boolean);
+  if (!sections.length) return false;
+  const compact = quality === 'compact' && language !== 'hi';
+  const payload = {sections, language, compact};
+  const spoken = await model('voice-report', payload).catch(() => {
+    if (language === 'hi' || compact || token !== playbackToken) return null;
+    return model('voice-report', {...payload, compact: true}).catch(() => null);
+  });
+  if (!spoken || token !== playbackToken) return false;
+  return playMedia(spoken, onPlayback, undefined, onBlocked);
 }

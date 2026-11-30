@@ -45,14 +45,31 @@ function getVoice(language, compact) {
 
 self.onmessage = async ({data}) => {
   const {id, words, language, action} = data;
-  const compact = action === 'voice-lite';
+  const compact = action === 'voice-lite' || Boolean(data.compact);
   try {
     const voice = await getVoice(language, compact);
-    const {pcm, meta} = await voice.synthesize(words, {
-      lang: language, maxClauseChars: 150, rate: 0.96, tier: compact ? 'klatt' : 'auto'
-    });
-    if (pcm.length < 1000 || (!compact && meta.tier !== 'neural_onnx')) throw new Error('Requested voice unavailable');
-    self.postMessage({id, result: {audio: pcm, rate: meta.sampleRate, compact}}, [pcm.buffer]);
+    const sections = data.sections || [words];
+    const parts = [];
+    let rate;
+    for (const section of sections) {
+      const {pcm, meta} = await voice.synthesize(section, {
+        lang: language, maxClauseChars: 130, rate: 0.96, tier: compact ? 'klatt' : 'auto'
+      });
+      if (pcm.length < 1000 || !pcm.some(sample => Math.abs(sample) > 0.003) ||
+          (!compact && meta.tier !== 'neural_onnx') || (rate && rate !== meta.sampleRate)) {
+        throw new Error('Requested voice unavailable');
+      }
+      rate = meta.sampleRate;
+      parts.push(pcm);
+    }
+    const gap = Math.round(rate * 0.22);
+    const audio = new Float32Array(parts.reduce((total, part) => total + part.length, gap * (parts.length - 1)));
+    let offset = 0;
+    for (const part of parts) {
+      audio.set(part, offset);
+      offset += part.length + gap;
+    }
+    self.postMessage({id, result: {audio, rate, compact}}, [audio.buffer]);
   } catch (error) {
     self.postMessage({id, error: error.message || 'Narration unavailable'});
   }

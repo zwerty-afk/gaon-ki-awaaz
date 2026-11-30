@@ -1,6 +1,6 @@
 import {newDraft, nextQuestion, recordAnswer, extract, correct, buildReport, reportText, text, command, answerIntent, answerChoices, locales, languageOf, evidenceRows, correctField} from './interview.js';
 import {listDrafts, putDraft, putAudio, getAudio, removeAudio} from './storage.js';
-import {Recorder, model, fromFile, speak, stopSpeaking} from './voice.js';
+import {Recorder, model, fromFile, speak, speakReport, stopSpeaking} from './voice.js';
 
 const $ = id => document.getElementById(id);
 const readPref = (key, fallback = '') => {
@@ -75,7 +75,7 @@ const status = {
   idle: ['Ready', 'Tap to start reporting'], opening: ['Getting ready', 'Allow microphone access'],
   listening: ['Listening', 'Speak now'], thinking: ['Understanding', 'Working on your recording'],
   clarifying: ['Clarifying', 'One question at a time'], generating: ['Generating', 'Putting your report together'],
-  reading: ['Reading aloud', 'Listen to your report'], reviewing: ['Review', 'Verify your report'],
+  reading: ['Report audio', 'Listen to your report'], reviewing: ['Review', 'Verify your report'],
   correcting: ['Correcting', 'Tell us what changed'], approved: ['Approved', 'Ready for your editor'],
   confirming: ['Confirming', 'Confirm delivery'], sending: ['Sending', 'Sending to your editor'],
   paused: ['Paused', 'Microphone paused'], pending: ['Saved audio', 'Recording needs transcription'],
@@ -208,7 +208,7 @@ function renderReport() {
   item.append(tags);
   const buttons = element('div', '', 'report-actions');
   if (!['thinking', 'sending', 'opening', 'generating', 'reading'].includes(mode)) {
-    buttons.append(action('Read again', interruptForRead, true));
+    buttons.append(action('Read report', interruptForRead, true));
     buttons.append(action('Save draft', saveFromButton, true));
     if (!draft.approved && draft.phase === 'review') buttons.append(action('Approve', approveFromButton));
     if (draft.approved && draft.phase === 'approved') {
@@ -354,19 +354,26 @@ function verificationPrompt() {
 async function readReport(listen = handsFree) {
   if (!draft.report) return;
   const token = ++speechToken;
-  state('reading', text(draft.language, 'ready'));
-  await speakHere(text(draft.language, 'ready'), draft.language);
+  warning = '';
+  state('reading', draft.language === 'hi' ? 'पूरी खबर का ऑडियो तैयार हो रहा है…' : 'Preparing the full report audio…');
+  const played = await speakReport(reportText(draft.report), locales[publication()], prefs.quality, () => {
+    if (token !== speechToken) return;
+    warning = '';
+    state('reading', draft.language === 'hi' ? 'पूरी खबर सुनिए।' : 'The full report is playing.');
+    $('state').textContent = 'Reading aloud';
+  }, () => {
+    if (token === speechToken) warn(draft.language === 'hi' ? 'पूरी खबर सुनने के लिए प्ले दबाएँ।' : 'Press Play to hear the full report.');
+  });
   if (token !== speechToken) return;
-  const played = await speakHere(reportText(draft.report), publication());
-  if (token !== speechToken) return;
-  if (!played && !$('speech-output').hidden) {
-    warn('Tap Play to hear the full report.');
-    state('reviewing', verificationPrompt());
+  const approved = draft.approved;
+  const next = approved ? 'approved' : 'reviewing';
+  if (!played) {
+    warning = 'The report audio could not load. Select Read report to try again.';
+    state(next, approved ? approvalPrompt() : verificationPrompt());
     return;
   }
-  const approved = draft.approved;
   draft.phase = approved ? 'approved' : 'review';
-  return say(approved ? approvalPrompt() : verificationPrompt(), approved ? 'approved' : 'reviewing', listen);
+  return say(approved ? approvalPrompt() : verificationPrompt(), next, listen);
 }
 
 async function generate(listen = handsFree) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Recorder, speak, speechWave, stopSpeaking} from '../public/voice.js';
+import {Recorder, speak, speakReport, speechWave, stopSpeaking} from '../public/voice.js';
 
 test('brief yes or no responses survive microphone silence detection', t => {
   let now = 0;
@@ -65,11 +65,13 @@ test('blocked autoplay offers a prepared player, and playback completes on the m
   const oldDocument = globalThis.document;
   const oldWorker = globalThis.Worker;
   let synthesisRequests = 0;
+  let lastRequest;
   globalThis.document = {getElementById: () => element};
   globalThis.Worker = class {
-    postMessage({id}) {
+    postMessage(request) {
       synthesisRequests++;
-      queueMicrotask(() => this.onmessage({data: {id, result: {audio: new Float32Array(2000), rate: 24000, compact: true}}}));
+      lastRequest = request;
+      queueMicrotask(() => this.onmessage({data: {id: request.id, result: {audio: new Float32Array(2000), rate: 24000, compact: true}}}));
     }
   };
   try {
@@ -95,6 +97,22 @@ test('blocked autoplay offers a prepared player, and playback completes on the m
     element.play = async () => { throw new DOMException('Audio unavailable', 'NotSupportedError'); };
     assert.equal(await speak('क्या रामपुर सही है?', 'hi-IN', 'compact', undefined, clip), false);
     assert.equal(synthesisRequests, requestsBeforeClip);
+
+    element.play = async () => { throw new DOMException('Autoplay blocked', 'NotAllowedError'); };
+    let showPlay;
+    const needsPlay = new Promise(resolve => { showPlay = resolve; });
+    let completed = false;
+    const reading = speakReport('रामपुर · पुल गिरा\n\nदो लोग घायल हुए।', 'hi-IN', 'compact', () => {}, showPlay);
+    reading.then(result => { completed = result; });
+    await needsPlay;
+    assert.equal(lastRequest.action, 'voice-report');
+    assert.deepEqual(lastRequest.sections, ['रामपुर, पुल गिरा', 'दो लोग घायल हुए।']);
+    assert.equal(lastRequest.compact, false);
+    assert.equal(completed, false);
+    assert.equal(element.hidden, false);
+    element.dispatchEvent(new Event('playing'));
+    element.dispatchEvent(new Event('ended'));
+    assert.equal(await reading, true);
   } finally {
     stopSpeaking();
     globalThis.document = oldDocument;
