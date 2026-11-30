@@ -1,6 +1,8 @@
 # Gaon ki Awaaz
 
-A voice-first field notebook for village reporters. Start with a spoken eyewitness account, answer one question at a time, hear the resulting news brief, and approve or correct it before sharing.
+Gaon ki Awaaz is a voice-first reporting tool for rural journalists. Record an eyewitness account in Hindi or Hinglish, verify the details through spoken follow-ups, and listen to the news brief before approving it.
+
+[Open Gaon ki Awaaz](https://gaon-ki-awaaz.vercel.app/)
 
 ## Start the prototype
 
