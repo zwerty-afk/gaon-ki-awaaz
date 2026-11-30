@@ -1,6 +1,6 @@
 import {newDraft, nextQuestion, recordAnswer, extract, correct, buildReport, reportText, text, command, answerIntent, answerChoices, locales, languageOf, evidenceRows, correctField} from './interview.js';
 import {listDrafts, putDraft, putAudio, getAudio, removeAudio} from './storage.js';
-import {Recorder, model, fromFile, speak, stopSpeaking, unlockSpeech} from './voice.js';
+import {Recorder, model, fromFile, speak, stopSpeaking} from './voice.js';
 
 const $ = id => document.getElementById(id);
 const readPref = (key, fallback = '') => {
@@ -641,7 +641,6 @@ async function mic() {
   cancelSpeech();
   warning = '';
   try { recorder.arm(); } catch {}
-  if (draft.phase !== 'idle') unlockSpeech();
   handsFree = true;
   if (!warm) {
     model('warm', {language: languageForAudio()}, downloadProgress).then(() => { warm = true; }).catch(() => {});
@@ -726,7 +725,6 @@ async function importAudio(event) {
   event.target.value = '';
   if (!file || mode === 'pending') return;
   cancelSpeech();
-  unlockSpeech();
   if (file.size > 24 * 1024 * 1024) {
     state(idleMode(), promptForPhase());
     return warn('Choose an audio file smaller than 24 MB.');
@@ -750,7 +748,6 @@ async function importAudio(event) {
 
 async function startPractice() {
   if (draft.phase !== 'idle' || mode !== 'idle') return;
-  unlockSpeech();
   warning = '';
   handsFree = false;
   draft.practice = true;
@@ -771,14 +768,12 @@ async function startPractice() {
 
 async function repeatQuestion() {
   if (!prompt || !['clarifying', 'paused', 'correcting', 'reviewing'].includes(mode)) return;
-  unlockSpeech();
   warning = '';
   await say(promptForPhase(), idleMode(), handsFree);
 }
 
 async function beginFactCorrection(key) {
   if (!draft.report || ['opening', 'thinking', 'generating', 'sending', 'listening'].includes(mode)) return;
-  unlockSpeech();
   const resume = handsFree;
   await stopForButton();
   handsFree = resume;
@@ -870,7 +865,6 @@ async function stopForButton() {
 }
 
 async function interruptForRead() {
-  unlockSpeech();
   await stopForButton();
   return readReport(false);
 }
@@ -1023,7 +1017,6 @@ $('nav-drafts').addEventListener('click', () => view(true));
 $('tab-transcript').addEventListener('click', () => selectedTab('transcript'));
 $('tab-report').addEventListener('click', () => selectedTab('report'));
 $('tab-facts').addEventListener('click', () => selectedTab('facts'));
-$('audio-file').addEventListener('click', unlockSpeech);
 $('audio-file').addEventListener('change', importAudio);
 $('language').value = prefs.language;
 $('language').addEventListener('change', event => {

@@ -137,7 +137,6 @@ export class Recorder {
   }
 
   start(turn = 'standard') {
-    audioSession('play-and-record');
     this.active = true;
     this.parts = [];
     this.preroll = [];
@@ -217,15 +216,8 @@ export class Recorder {
 let playbackToken = 0;
 let finishSpeech;
 let audioUrl;
-let primed = false;
 let narrationBusy = false;
 const readyVoices = new Set();
-
-function audioSession(type) {
-  try {
-    if (navigator.audioSession) navigator.audioSession.type = type;
-  } catch {}
-}
 
 export function speechWave(samples, rate) {
   const bytes = new ArrayBuffer(44 + samples.length * 2);
@@ -248,9 +240,12 @@ export function speechWave(samples, rate) {
   let peak = 0;
   for (const sample of samples) if (Number.isFinite(sample)) peak = Math.max(peak, Math.abs(sample));
   const gain = peak ? Math.min(5, 0.86 / peak) : 1;
+  const fadeLength = Math.min(Math.floor(rate * 0.015), Math.floor(samples.length / 8));
   for (let i = 0; i < samples.length; i++) {
     const sample = Number.isFinite(samples[i]) ? samples[i] : 0;
-    header.setInt16(44 + i * 2, Math.round(sample * gain * 32767), true);
+    const edge = Math.min(i, samples.length - 1 - i);
+    const fade = edge < fadeLength ? (1 - Math.cos(Math.PI * edge / fadeLength)) / 2 : 1;
+    header.setInt16(44 + i * 2, Math.round(sample * fade * gain * 32767), true);
   }
   return new Blob([bytes], {type: 'audio/wav'});
 }
@@ -264,16 +259,6 @@ function setAudio(element, wave) {
   audioUrl = URL.createObjectURL(wave);
   element.src = audioUrl;
   return audioUrl;
-}
-
-export function unlockSpeech() {
-  const element = player();
-  if (!element || primed || finishSpeech || !element.hidden) return;
-  audioSession('playback');
-  const url = setAudio(element, speechWave(new Float32Array(1600), 16000));
-  element.play().then(() => {
-    if (element.src === url) primed = true;
-  }).catch(() => {});
 }
 
 export function stopSpeaking() {
@@ -316,7 +301,6 @@ function playMedia(spoken, onPlayback, clip) {
   const element = player();
   if (!element) return Promise.resolve(false);
   finishSpeech?.(false);
-  audioSession('playback');
   element.hidden = false;
   delete element.dataset.replay;
   if (clip) {
@@ -344,7 +328,6 @@ function playMedia(spoken, onPlayback, clip) {
       resolve(completed);
     };
     const started = () => {
-      primed = true;
       clearTimeout(timer);
       const seconds = Number.isFinite(element.duration) ? element.duration : 115;
       timer = setTimeout(() => finish(false, true), Math.min(120000, (seconds + 5) * 1000));

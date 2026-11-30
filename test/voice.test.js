@@ -44,6 +44,16 @@ test('spoken PCM is encoded as an audible mono WAV without clipping', async () =
   assert.equal(header.getInt16(50, true), 0);
 });
 
+test('generated speech enters and leaves playback at zero without a sharp edge', async () => {
+  const samples = new Float32Array(2400).fill(0.15);
+  const wave = new DataView(await speechWave(samples, 24000).arrayBuffer());
+  const frame = index => wave.getInt16(44 + index * 2, true);
+  assert.equal(frame(0), 0);
+  assert.equal(frame(samples.length - 1), 0);
+  assert.ok(frame(20) > 0 && frame(20) < frame(200));
+  assert.equal(frame(600), Math.round(0.75 * 32767));
+});
+
 test('blocked autoplay offers a prepared player, and playback completes on the media event', async t => {
   const element = new EventTarget();
   element.hidden = true;

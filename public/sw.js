@@ -1,4 +1,4 @@
-const cacheName = 'gaon-notebook-v12';
+const cacheName = 'gaon-notebook-v13';
 const runtimeCache = 'gaon-public-runtime-v1';
 const files = ['/', '/app.js', '/field.css', '/interview.js', '/voice.js', '/models.js', '/hindi-model.js', '/narration.js', '/storage.js', '/audio-worklet.js', '/practice.m4a'];
 const promptKeys = ['intro','event','place','time','witness','impact','impactWitness','impactSource','source','ready','verify','correction','retry','yesNo','approved','check','timeHint','direct','quote'];
